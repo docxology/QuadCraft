@@ -10,8 +10,10 @@ was available before this manuscript.
 ## Build the manuscript
 
 Run from a committed QuadCraft checkout with Git, a C++17 compiler
-available as `c++`, Python 3, uv, Graphviz, Pandoc 3.14, XeLaTeX,
-BibTeX and Poppler. This procedure generates the figure from the
+available as `c++`, Python 3, uv, Graphviz, Pandoc 3.14 and a compatible
+`pandoc-crossref` on `PATH`, XeLaTeX, BibTeX and Poppler. The cross-reference
+filter resolves the numbered routing figure in the PDF and HTML.
+This procedure generates the figure from the
 native probe, independently of the checked-in documentation preview.
 It does not require graphics libraries, a browser or a game server.
 
