@@ -67,7 +67,7 @@ Research/design prose is not evidence that an API or gameplay subsystem exists. 
 
 ## Contributing to documentation
 
-Keep page titles specific, navigation modular and examples bound to actual signatures. Link shared contracts rather than copying inconsistent formulas or test totals. Label historical receipts by date/version; commands describe what to run, not a new passing result. Update indexes and inbound heading links when reorganizing a page. See [documentation maintenance rules](AGENTS.md) and the [historical maintenance backlog](archive/maintenance-backlog.md).
+Keep page titles specific, navigation modular and examples bound to actual signatures. Link shared contracts rather than copying inconsistent formulas or test totals. Label historical receipts by date/version; commands describe what to run, not a new passing result. Update indexes and inbound heading links when reorganizing a page. See [documentation maintenance rules](AGENTS.md) and the [maintenance archive](archive/README.md).
 
 ## License
 
