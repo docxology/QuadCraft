@@ -23,8 +23,7 @@ The [v0.6.0 source notes](../CHANGELOG.md#v060--2026-11-09) align with QuadMath 
 - [Architecture: runtime families and ownership](architecture.md)
 - [Quadray coordinates in the implementation](quadray_coordinates.md)
 - [Games: raw slots, physical graphs, time, RNG and transport](games.md)
-- [Portfolio tooling and shared references](portfolio/tooling/README.md)
-- [Quadray Chess rules and reference](portfolio/chess/README.md)
+- [Browser game portfolio](portfolio/README.md)
 
 Physical quadrays describe three dimensions modulo a common coefficient offset. Raw four-index game slots may intentionally remain independent. Never infer physical topology or metric from a game's “4D” title alone.
 
