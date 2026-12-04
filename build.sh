@@ -28,7 +28,17 @@ fi
 
 # Preserve cached options such as QUADCRAFT_BUILD_GAME=OFF.
 cmake -S "$REPO_DIR" -B "$BUILD_DIR" "${CONFIGURE_ARGS[@]}"
-cmake --build "$BUILD_DIR"
+CACHE_SETTINGS="$(cmake -LA -N "$BUILD_DIR")"
+BUILD_ARGS=()
+TEST_ARGS=()
+GAME_PATH="$BUILD_DIR/bin/QuadCraft"
+if [[ "$CACHE_SETTINGS" == *"CMAKE_CONFIGURATION_TYPES:"* ]]; then
+    CONFIG="${QUADCRAFT_CONFIG:-Debug}"
+    BUILD_ARGS=(--config "$CONFIG")
+    TEST_ARGS=(-C "$CONFIG")
+    GAME_PATH="$BUILD_DIR/bin/$CONFIG/QuadCraft"
+fi
+cmake --build "$BUILD_DIR" "${BUILD_ARGS[@]}"
 cd "$BUILD_DIR"
 
 echo "Build successful!"
@@ -36,21 +46,20 @@ echo "Build successful!"
 # Run tests if requested
 if [ "$RUN_TESTS" -eq 1 ]; then
     # Portable discovery enforcement for the documented CMake 3.16 minimum.
-    TEST_INVENTORY="$(ctest -N)"
+    TEST_INVENTORY="$(ctest "${TEST_ARGS[@]}" -N)"
     if [[ ! "$TEST_INVENTORY" =~ Total[[:space:]]Tests:[[:space:]]+([0-9]+) ]] || [ "${BASH_REMATCH[1]:-0}" -eq 0 ]; then
         echo "$TEST_INVENTORY"
         echo "CTest did not discover any native tests." >&2
         exit 1
     fi
-    ctest --output-on-failure
+    ctest "${TEST_ARGS[@]}" --output-on-failure
 fi
 
 # Run the game unless --no-run was given (or running in CI)
 if [ "$NO_RUN" -eq 0 ] && [ -z "$CI" ]; then
-    BUILD_CONFIGURATION="$(cmake -LA -N .)"
-    if [[ "$BUILD_CONFIGURATION" == *"QUADCRAFT_BUILD_GAME:BOOL=ON"* ]]; then
+    if [[ "$CACHE_SETTINGS" == *"QUADCRAFT_BUILD_GAME:BOOL=ON"* ]]; then
         echo "Running QuadCraft..."
-        ./bin/QuadCraft
+        "$GAME_PATH"
     else
         echo "Game executable disabled (QUADCRAFT_BUILD_GAME=OFF)."
     fi
