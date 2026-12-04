@@ -49,7 +49,9 @@ For multi-configuration generators, select `--config Debug` and use the executab
 `--test` enables `BUILD_TESTING`, requires a nonempty inventory and runs
 **all configured tests**. With the game ON, this includes real-GL consumers.
 On Linux without a display, use `xvfb-run -a ./build.sh --no-run --test` after
-installing the Mesa/Xvfb dependencies below. The Bash wrapper uses `build/`.
+installing the Mesa/Xvfb dependencies below. The Bash wrapper uses `build/`. On multi-configuration generators it builds,
+tests and launches Debug by default. Set `QUADCRAFT_CONFIG=Release` to use
+the Release configuration for all three operations.
 
 ## Graphics-free native checks
 
