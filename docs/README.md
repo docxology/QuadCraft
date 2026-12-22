@@ -8,6 +8,7 @@ QuadCraft contains a C++17 tetrahedral prototype, historical browser/server geom
 |---|---|
 | Build native or serve browser games | [Setup guide](development/setup_guide.md) |
 | Run/check a game | [Portfolio and runtime contracts](games.md), [catalog](../games/GAMES_INDEX.md) |
+| Choose a geometry interface or portfolio helper | [Geometry and game-helper API index](api/README.md) |
 | Work on native world/meshes | [Chunk lifecycle](development/chunk_system.md), [C++ API](development/api_reference.md), [real-GL captures and limits](development/testing_guide.md#real-opengl-rendering-and-framebuffer-artifacts) |
 | Understand browser geometry snapshots | [JavaScript map](development/javascript_implementation.md) |
 | Read or reproduce the native coordinate study | [Manuscript](manuscript/README.md) |
