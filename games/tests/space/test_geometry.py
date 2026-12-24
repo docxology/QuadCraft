@@ -57,6 +57,30 @@ class TestGeometry(unittest.TestCase):
         self.assertEqual(len(labels), 16)
         self.assertIn((1, 1, 1, 1), {(q.a, q.b, q.c, q.d) for q in labels})
 
+    def test_quadray_equality_and_hashing_share_quantized_key(self):
+        """Equal Quadrays must hash alike and behave as equal set/dict keys."""
+        same_point = Quadray(1, 0, 0, 0)
+        shifted = Quadray(2, 1, 1, 1)
+        near = Quadray(1.00001, 0, 0, 0)
+        self.assertEqual(same_point, shifted)
+        self.assertEqual(hash(same_point), hash(shifted))
+        self.assertEqual(hash(same_point), hash(near))
+        self.assertEqual(len({same_point, shifted, near}), 1)
+        self.assertEqual({same_point: "block"}[shifted], "block")
+
+        distinct = Quadray(1, 1, 0, 0)
+        self.assertNotEqual(same_point, distinct)
+        self.assertNotIn(distinct, {same_point})
+
+        boundary_values = [
+            Quadray(v, 0, 0, 0)
+            for v in (0.00004, 0.00006, 0.00014, 0.00016, 0.99995, 1.00005)
+        ]
+        for left in boundary_values:
+            for right in boundary_values:
+                if left == right:
+                    self.assertEqual(hash(left), hash(right))
+
     def test_normalize_neighbors_before_bounds_matches_javascript(self):
         """Same independently listed boundary fixture as test_grid_utils.js."""
         expected = {

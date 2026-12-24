@@ -72,7 +72,7 @@ The last row is the midpoint between coefficient endpoints $e_a$ and $e_b$. `(1,
 
 ### Hashing Strategy
 
-Canonicalization and storage are separate contracts. Native [TetraChunk](../../src/core/world/TetraChunk.h) hashes minimum-zero **float** components; it does not quantize them to integers. Its epsilon comparator and exact hash can disagree for nearby values. Shared-game `Quadray.toKey()` normalizes and rounds, whereas `GridUtils.key()` stores the raw tuple. See [occupancy distinctions](../quadray_coordinates.md#native-world-occupancy); do not substitute one key policy for another without changing game semantics.
+Canonicalization and storage are separate contracts. Native [TetraChunk](../../src/core/world/TetraChunk.h) normalizes minimum-zero components and quantizes them onto a shared `1e-5` grid used by both its hash and comparator, so equal keys hash alike. This is not an integer-lattice occupancy scheme, and values straddling a rounding boundary can still differ. Shared-game `Quadray.toKey()` normalizes and rounds, whereas `GridUtils.key()` stores the raw tuple. See [occupancy distinctions](../quadray_coordinates.md#native-world-occupancy); do not substitute one key policy for another without changing game semantics.
 
 ### Equality Checks
 

@@ -24,7 +24,7 @@ The current fixed offsets are not a regular tetrahedron and do not retain genera
 
 ## Block Data Storage
 
-Native [World](../../src/core/world/World.h) selects cubic Cartesian chunks, each of side 16. [TetraChunk](../../src/core/world/TetraChunk.h) stores only non-air elements under chunk-local normalized floating quadrays; air assignment erases a record and marks the chunk dirty. Exact component hashes coexist with an epsilon comparator, so this is not a proven general approximate-key scheme or integer palette compression. See [native occupancy limitations](../quadray_coordinates.md#native-world-occupancy).
+Native [World](../../src/core/world/World.h) selects cubic Cartesian chunks, each of side 16. [TetraChunk](../../src/core/world/TetraChunk.h) stores only non-air elements under chunk-local normalized floating quadrays quantized onto a shared `1e-5` grid; hash and comparator both use that key, and air assignment erases a record and marks the chunk dirty. The grid is not an integer-lattice occupancy scheme or palette compression, and values straddling a rounding boundary can still differ. See [native occupancy limitations](../quadray_coordinates.md#native-world-occupancy).
 
 [MinecraftBoard](../../games/4d_minecraft/js/minecraft_board.js) instead uses a `Map` of literal `GridUtils.key(a,b,c,d)` strings. Offsetting all four components can select a **different stored block** even though projection is unchanged. `getVisibleBlocks()` returns all stored records with a quadray and a parity label; its name does not mean exact 3D occlusion culling. Raw occupied count is not physical union volume.
 

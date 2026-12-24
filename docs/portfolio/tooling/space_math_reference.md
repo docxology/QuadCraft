@@ -21,13 +21,14 @@ physical_separation = distance(q, same_point)
 | `q1 + q2` | New normalized result |
 | `q1 - q2`, `q * scalar`, `-q` | New raw result, no gauge reduction |
 | `length()`, `distance_to(other)`, `distance(q1,q2)` | Embedded Cartesian Euclidean units, gauge-invariant |
-| `equals(other, epsilon=1e-4)` | Compare normalized coefficients with tolerance |
+| `equals(other, epsilon=1e-4)` | Compare normalized coefficients on a shared quantized grid |
+| `__hash__` | Hash the same quantized key as `__eq__`, so equal Quadrays hash alike |
 | `to_key()` | Normalize then Python `round` each coefficient; not raw occupancy identity or nearest-FCC search |
 | `Quadray.A/B/C/D`, `.BASIS`, `.ORIGIN` | Coefficient-unit basis and origin objects |
 | `angle_between(q1,q2)` | XYZ dot-product angle in degrees; returns zero for a zero vector |
 | `manhattan_4d(q1,q2)`, `euclidean_4d(q1,q2)` | Raw four-coefficient metrics, not physical distance |
 
-Tolerance equality and rounded hashing are not a general exact-coordinate key scheme. Python half-even `round` differs from JavaScript `Math.round` at ties; do not assume cross-language snapped keys are interchangeable.
+Equality and hashing share one quantized `1e-4` key grid, so equal Quadrays hash alike, but it is not a general exact-coordinate key scheme: values on opposite sides of a rounding boundary can compare unequal. Python half-even `round` differs from JavaScript `Math.round` at ties; do not assume cross-language snapped keys are interchangeable.
 
 ## Projection interfaces
 
