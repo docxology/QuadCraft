@@ -160,15 +160,16 @@ public:
         
         // Adaptive maximum distance - keep more chunks loaded when the player is high up
         // This provides better panoramic views and reduces pop-in when player is elevated
-        float maxDistanceSq = TetraChunk::CHUNK_UNLOAD_DISTANCE * TetraChunk::CHUNK_UNLOAD_DISTANCE;
+        float maxDistance = static_cast<float>(TetraChunk::CHUNK_UNLOAD_DISTANCE);
         float playerHeight = playerCartPos.y;
         
         // If player is above certain height, keep more chunks loaded for better views
         if (playerHeight > 50.0f) {
             float heightFactor = 1.0f + (playerHeight - 50.0f) / 50.0f;
             heightFactor = std::min(heightFactor, 2.0f); // Cap at 2x normal distance
-            maxDistanceSq *= heightFactor;
+            maxDistance *= heightFactor;
         }
+        float maxDistanceSq = maxDistance * maxDistance;
         
         // Collect chunks to unload
         std::vector<std::tuple<int, int, int>> chunksToUnload;

@@ -13,18 +13,31 @@ namespace QuadCraft {
 // Forward declaration
 class World;
 
+// Quantized element key shared by QuadrayHash and QuadrayEqual. Normalized
+// components are rounded onto one epsilon grid so equal keys always hash alike.
+constexpr float QUADRAY_KEY_EPSILON = 1e-5f;
+
+inline std::array<long long, 4> quadrayKey(const Quadray& q) {
+    Quadray normalized = q.normalized();
+    return {
+        std::llround(normalized.a / QUADRAY_KEY_EPSILON),
+        std::llround(normalized.b / QUADRAY_KEY_EPSILON),
+        std::llround(normalized.c / QUADRAY_KEY_EPSILON),
+        std::llround(normalized.d / QUADRAY_KEY_EPSILON),
+    };
+}
+
 // Hash function for Quadray coordinates to use in unordered_map
 struct QuadrayHash {
     std::size_t operator()(const Quadray& q) const {
-        // Normalize to ensure consistent hashing
-        Quadray normalized = q.normalized();
-        
+        const std::array<long long, 4> key = quadrayKey(q);
+
         // Combine hash of each component
-        std::size_t h1 = std::hash<float>{}(normalized.a);
-        std::size_t h2 = std::hash<float>{}(normalized.b);
-        std::size_t h3 = std::hash<float>{}(normalized.c);
-        std::size_t h4 = std::hash<float>{}(normalized.d);
-        
+        std::size_t h1 = std::hash<long long>{}(key[0]);
+        std::size_t h2 = std::hash<long long>{}(key[1]);
+        std::size_t h3 = std::hash<long long>{}(key[2]);
+        std::size_t h4 = std::hash<long long>{}(key[3]);
+
         return h1 ^ (h2 << 1) ^ (h3 << 2) ^ (h4 << 3);
     }
 };
@@ -32,16 +45,7 @@ struct QuadrayHash {
 // Equality operator for Quadray coordinates to use in unordered_map
 struct QuadrayEqual {
     bool operator()(const Quadray& q1, const Quadray& q2) const {
-        // Normalize both coordinates for comparison
-        Quadray n1 = q1.normalized();
-        Quadray n2 = q2.normalized();
-        
-        // Compare each component with a small epsilon for floating-point comparison
-        const float epsilon = 1e-5f;
-        return std::abs(n1.a - n2.a) < epsilon &&
-               std::abs(n1.b - n2.b) < epsilon &&
-               std::abs(n1.c - n2.c) < epsilon &&
-               std::abs(n1.d - n2.d) < epsilon;
+        return quadrayKey(q1) == quadrayKey(q2);
     }
 };
 
