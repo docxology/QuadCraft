@@ -9,3 +9,8 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+  - package-ecosystem: npm
+    directory: "games/tests/browser"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

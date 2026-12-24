@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <unordered_map>
 
 using namespace QuadCraft;
 namespace {
@@ -96,6 +97,57 @@ void testLocalWorldRoundtrip() {
     expectNear(back.z, 5.0f, 1e-3f, "world->local->world z");
 }
 
+// Element keys quantize normalized components onto one epsilon grid, so
+// QuadrayHash and QuadrayEqual agree and near-equal lookups find stored blocks.
+void testQuadrayKeyHashEqualityContract() {
+    QuadCraft::Quadray q1(1.0f, 0.0f, 0.0f, 0.0f);
+    QuadCraft::Quadray q2(1.0f + 1e-6f, 0.0f, 0.0f, 0.0f);
+    QuadCraft::Quadray q3(3.0f + 1e-6f, 2.0f, 2.0f, 2.0f); // q1 shifted by a common offset
+    QuadCraft::Quadray other(2.0f, 0.0f, 0.0f, 0.0f);
+    QuadCraft::QuadrayHash hash;
+    QuadCraft::QuadrayEqual equal;
+
+    expectTrue(equal(q1, q2), "near-equal quadrays compare equal");
+    expectTrue(hash(q1) == hash(q2), "near-equal quadrays hash alike");
+    expectTrue(equal(q1, q3), "common-offset equivalent quadrays compare equal");
+    expectTrue(hash(q1) == hash(q3), "common-offset equivalent quadrays hash alike");
+    expectTrue(!equal(q1, other), "distinct quadrays are not equal");
+
+    std::unordered_map<QuadCraft::Quadray, int, QuadCraft::QuadrayHash, QuadCraft::QuadrayEqual> map;
+    map[q1] = 42;
+    auto foundNear = map.find(q2);
+    expectTrue(foundNear != map.end(), "near-equal lookup finds inserted key");
+    expectTrue(foundNear != map.end() && foundNear->second == 42, "near-equal lookup returns stored value");
+    expectTrue(map.find(q3) != map.end(), "common-offset equivalent lookup finds inserted key");
+    expectTrue(map.find(other) == map.end(), "distinct key does not match stored entry");
+}
+
+// The high-altitude chunk unload boost scales the linear radius, not the
+// squared distance: at height >= 150 the radius is 2 * CHUNK_UNLOAD_DISTANCE.
+void testHighAltitudeUnloadRadius() {
+    const QuadCraft::Quadray high = QuadCraft::Quadray::fromCartesian(QuadCraft::Vector3(0.0f, 150.0f, 0.0f));
+    const QuadCraft::Quadray ground = QuadCraft::Quadray::fromCartesian(QuadCraft::Vector3(0.0f, 0.0f, 0.0f));
+
+    // Chunk (12,0,0) center is (200,8,8): ~245 units from (0,150,0), inside the
+    // boosted 256-unit radius but outside the 128-unit base radius.
+    World highWorld;
+    highWorld.getChunk(12, 0, 0);
+    for (int i = 0; i < 10; ++i) {
+        highWorld.updateChunks(high);
+    }
+    expectTrue(highWorld.hasChunk(12, 0, 0), "chunk ~245 units away stays loaded at height 150");
+
+    // Chunk (13,0,0) center is (216,8,8): ~259 units away, beyond the boosted radius.
+    highWorld.getChunk(13, 0, 0);
+    highWorld.updateChunks(high);
+    expectTrue(!highWorld.hasChunk(13, 0, 0), "chunk beyond 2x unload radius unloads at height 150");
+
+    World groundWorld;
+    groundWorld.getChunk(12, 0, 0);
+    groundWorld.updateChunks(ground);
+    expectTrue(!groundWorld.hasChunk(12, 0, 0), "chunk ~245 units away unloads at ground level");
+}
+
 } // namespace
 
 int main() {
@@ -104,6 +156,8 @@ int main() {
     testBlockRoundtrip();
     testChunkCenter();
     testLocalWorldRoundtrip();
+    testQuadrayKeyHashEqualityContract();
+    testHighAltitudeUnloadRadius();
 
     if (failures != 0) {
         std::printf("%d check(s) failed\n", failures);
