@@ -80,7 +80,7 @@ This paper does not define a Python `Qvector` API for QuadCraft. External implem
 
 Four-component normalization and coordinate conversion use a fixed number of arithmetic operations. That observation is not evidence of a speedup over Cartesian operations, nor of exact arithmetic: native coefficients are floats and JavaScript coefficients are numbers.
 
-[`World`](../../src/core/world/World.h) partitions Cartesian space into cubic chunks; [`TetraChunk`](../../src/core/world/TetraChunk.h) stores chunk-local quadrays. Its exact normalized-float hash and epsilon equality are not an integer quantization strategy and do not establish a robust approximate-key equivalence relation. [`GridUtils`](../../games/4d_generic/grid_utils.js) separately offers raw labels/keys and canonical grid enumeration. Raw gameplay aliases may intentionally remain distinct even when their XYZ positions coincide.
+[`World`](../../src/core/world/World.h) partitions Cartesian space into cubic chunks; [`TetraChunk`](../../src/core/world/TetraChunk.h) stores chunk-local quadrays whose normalized components are quantized onto a shared `1e-5` grid used consistently by the hash and comparator. This is not an integer-lattice occupancy strategy, and rounding boundaries remain a floating-point limitation. [`GridUtils`](../../games/4d_generic/grid_utils.js) separately offers raw labels/keys and canonical grid enumeration. Raw gameplay aliases may intentionally remain distinct even when their XYZ positions coincide.
 
 ## Topological Connections and Higher-Dimensional Analogs
 

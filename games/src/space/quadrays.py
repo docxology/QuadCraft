@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 ROOT2: float = math.sqrt(2)          # 1.4142135623730951
 S3: float = math.sqrt(9 / 8)         # 1.0606601717798212
+QUADRAY_KEY_EPSILON: float = 1e-4    # shared quantized-equality grid
 
 
 class Quadray:
@@ -121,16 +122,20 @@ class Quadray:
 
     # ── Equality / Hashing ───────────────────────────────────────────────
 
-    def equals(self, other: Quadray, epsilon: float = 1e-4) -> bool:
-        """Check equality after normalisation (within tolerance)."""
-        n1 = self.normalized()
-        n2 = other.normalized()
+    def _key(self, epsilon: float = QUADRAY_KEY_EPSILON) -> Tuple[int, int, int, int]:
+        """Shared quantized key for equality and hashing."""
+        n = self.normalized()
         return (
-            abs(n1.a - n2.a) < epsilon
-            and abs(n1.b - n2.b) < epsilon
-            and abs(n1.c - n2.c) < epsilon
-            and abs(n1.d - n2.d) < epsilon
+            round(n.a / epsilon),
+            round(n.b / epsilon),
+            round(n.c / epsilon),
+            round(n.d / epsilon),
         )
+
+    def equals(self, other: Quadray,
+               epsilon: float = QUADRAY_KEY_EPSILON) -> bool:
+        """Compare normalized coefficients on a shared quantized key grid."""
+        return self._key(epsilon) == other._key(epsilon)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Quadray):
@@ -138,9 +143,7 @@ class Quadray:
         return self.equals(other)
 
     def __hash__(self) -> int:
-        n = self.normalized()
-        return hash((round(n.a, 4), round(n.b, 4),
-                      round(n.c, 4), round(n.d, 4)))
+        return hash(self._key())
 
     # ── Key / String ─────────────────────────────────────────────────────
 

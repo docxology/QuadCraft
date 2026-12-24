@@ -78,7 +78,7 @@ Detailed intersection/contact testing after candidate selection. A projected squ
 
 ### Native Canonical Occupancy
 
-Native world access groups physical positions by Cartesian chunk and chunk-local quadrays. [`TetraChunk.h`](../../src/core/world/TetraChunk.h) normalizes keys for hashing/equality; hashing uses exact float hashes while equality uses a small epsilon. This is not an integer-quantized key contract or a guarantee that arbitrary nearly equal floating values hash identically. It differs from the portfolio's raw-key storage.
+Native world access groups physical positions by Cartesian chunk and chunk-local quadrays. [`TetraChunk.h`](../../src/core/world/TetraChunk.h) normalizes keys and quantizes them onto a shared `1e-5` grid for both hashing and equality, so equal keys hash alike. The grid is not integer-lattice occupancy, and values straddling a rounding boundary can still differ. It differs from the portfolio's raw-key storage.
 
 ### Non-Euclidean Geometry
 

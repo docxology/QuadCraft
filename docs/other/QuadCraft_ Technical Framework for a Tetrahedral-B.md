@@ -40,7 +40,7 @@ The source's positive-part inverse followed by minimum subtraction yields this s
 
 The implemented native chunks are **Cartesian cubes**, not tetrahedral chunk regions. [`World.h`](../../src/core/world/World.h) floors each Cartesian component divided by `TetraChunk::CHUNK_SIZE` (16). [`TetraChunk.h`](../../src/core/world/TetraChunk.h) converts positions to chunk-local quadrays and stores non-air elements in an unordered map. Writes mark the chunk dirty rather than immediately rebuilding a mesh.
 
-The native hash uses exact hashes of minimum-normalized floating-point components while equality uses an epsilon. That mismatch is a numerical limitation, not integer quantization or a proven robust canonical occupancy scheme. Common-offset reduction is intended to identify the same physical address; it is not a fourth gameplay axis.
+The native hash and equality both use a shared `1e-5` quantized key of minimum-normalized floating-point components, so equal keys hash alike. Rounding boundaries remain a numerical limitation, and this is not integer-lattice occupancy or a proven robust canonical occupancy scheme. Common-offset reduction is intended to identify the same physical address; it is not a fourth gameplay axis.
 
 Shared games have a different contract: [`GridUtils.generateGrid` and `key`](../../games/4d_generic/grid_utils.js) retain raw four-component board labels. Distinct labels can project to the same point. `generateCanonicalGrid` instead selects minimum-zero representatives. Do not silently merge raw gameplay slots when discussing physical occupancy.
 

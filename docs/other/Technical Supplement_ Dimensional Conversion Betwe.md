@@ -82,7 +82,7 @@ For zero-sum representatives it is $2\sum_iq_ip_i$. Tom Ace's [primary C++ accou
 
 This supplement defines mathematics, not an installed QuadCraft Python `Vector`/`Qvector` API. Historical Python examples use their own embeddings, constructor conventions, and numeric types. Match the forward map and units before adapting any such implementation. The actual native and shared game classes linked above are separate implementations.
 
-[`GridUtils`](../../games/4d_generic/grid_utils.js) also provides raw four-component Manhattan and Euclidean distances. Those are label-space quantities, not physical distance under $E$. Its `generateGrid` and `key` retain raw aliases; `generateCanonicalGrid` and canonical neighbors operate on gauge-reduced points. Native [`World`](../../src/core/world/World.h) instead uses Cartesian chunk keys and chunk-local quadrays; [`TetraChunk`](../../src/core/world/TetraChunk.h) uses normalized float hashes with epsilon equality, not integer quantization.
+[`GridUtils`](../../games/4d_generic/grid_utils.js) also provides raw four-component Manhattan and Euclidean distances. Those are label-space quantities, not physical distance under $E$. Its `generateGrid` and `key` retain raw aliases; `generateCanonicalGrid` and canonical neighbors operate on gauge-reduced points. Native [`World`](../../src/core/world/World.h) instead uses Cartesian chunk keys and chunk-local quadrays; [`TetraChunk`](../../src/core/world/TetraChunk.h) shares one quantized `1e-5` grid for both hashing and equality of normalized components, which is not an integer-lattice occupancy scheme.
 
 ## Volumetric Calculations and S3
 

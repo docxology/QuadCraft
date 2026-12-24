@@ -71,7 +71,7 @@ Do not use the ordinary four-component norm for physical distances. Common-offse
 
 [World](../src/core/world/World.h) converts quadrays to Cartesian coordinates and floors each Cartesian coordinate divided by `TetraChunk::CHUNK_SIZE` (16) to select a **cubic Cartesian chunk**. Chunk-local coordinates subtract that chunk's Cartesian origin and pass through the continuous inverse.
 
-[TetraChunk](../src/core/world/TetraChunk.h) stores non-air elements in a map keyed by minimum-zero floating quadrays. Its hash combines exact component hashes; its comparator uses a `1e-5` tolerance. This is not integer quantization, nor a general guarantee of reliable approximate-key lookup: nearby floats can compare equal while hashing differently. Canonicalization removes the mathematical common-offset ambiguity but does not eliminate floating-point limitations.
+[TetraChunk](../src/core/world/TetraChunk.h) stores non-air elements in a map keyed by minimum-zero floating quadrays quantized onto a shared `1e-5` grid. Its hash and comparator both use that quantized key, so equal keys hash alike. The grid is not integer-lattice occupancy, nor a general guarantee of reliable approximate-key lookup: nearby floats on opposite sides of a rounding boundary can still compare unequal. Canonicalization removes the mathematical common-offset ambiguity but does not eliminate floating-point limitations.
 
 ## Usage Across Games
 
