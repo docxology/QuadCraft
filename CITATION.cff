@@ -10,3 +10,4 @@ repository-code: "https://github.com/docxology/QuadCraft"
 abstract: "Quadray-based Python/JavaScript games and an experimental C++/OpenGL voxel project. Shared coordinate contracts and browser/native checks in the Synergetics suite."
 license: Apache-2.0
 version: "0.6.0"
+date-released: "2026-11-09"
