@@ -1,31 +1,50 @@
-# Geometry and game-helper API index
+# API reference — QuadCraft
 
-Choose the interface for the runtime that owns the values. The linked
-references define the signatures, units, and implementation details.
+This directory documents the public API surface of QuadCraft.
 
-| Task | Entry point | Contract |
-| --- | --- | --- |
-| Convert a native Cartesian point or measure a native distance | [C++ `Quadray` and `Vector3`](../development/api_reference.md#coordinates-and-units) | Native conversion takes a `Vector3` value. |
-| Convert coordinates or find physical neighbors in a portfolio page | [Shared `Quadray` and `GridUtils`](../portfolio/tooling/shared_modules_reference.md#quadray-and-gridutils) | Browser conversion takes scalar XYZ arguments. Coordinate conversion represents a physical point. |
-| Store and look up board positions | [Raw labels and physical graphs](../games.md#raw-labels-and-physical-graphs) | Preserve the identity rules of the board's key space. Shared raw keys and normalized physical neighbors serve different callers. |
-| Schedule rendering or fixed-step updates for a portfolio controller | [`GameLoop` and `BaseGame`](../portfolio/tooling/shared_modules_reference.md#gameloop-and-basegame) | Read the update and render callback contracts before passing timing values into game logic. |
+- [index.md](index.md) — generated module/function/class index (source: `scripts/build_api_docs.py`)
+- Regenerate with `python scripts/build_api_docs.py --write`
+- Verify freshness with `python scripts/build_api_docs.py --check`
 
-Portfolio pages select their classic-script dependencies in
-[load order](../portfolio/tooling/shared_modules_reference.md#load-order).
-The [shared Node geometry tests](../../games/4d_generic/tests/README.md)
-load the coordinate module through its CommonJS export. For an isolated
-calculation from the repository root, use the same entry point:
+## Source surfaces
 
-```js
-const { Quadray } = require("./games/4d_generic/quadray.js");
-const position = Quadray.fromCartesian(1, 2, 3);
-const { x, y, z } = position.toCartesian();
-console.log(x, y, z);
-```
+- `games/run_games.py`
+- `games/scripts/audit_docs.py`
+- `games/scripts/ensure_agents_md.py`
+- `games/scripts/fix_docs.py`
+- `games/scripts/generate_matrix.py`
+- `games/scripts/generate_test_html.py`
+- `games/scripts/regenerate_scripts.py`
+- `games/scripts/update_tests.py`
+- `games/src/__init__.py`
+- `games/src/analytics/__init__.py`
+- `games/src/board/__init__.py`
+- `games/src/board/audit.py`
+- `games/src/board/catalog.py`
+- `games/src/board/migrate.py`
+- `games/src/core/__init__.py`
+- `games/src/core/config.py`
+- `games/src/core/registry.py`
+- `games/src/qa/__init__.py`
+- `games/src/qa/testing.py`
+- `games/src/qa/validation.py`
+- `games/src/scaffold/__init__.py`
+- `games/src/server/__init__.py`
+- `games/src/server/launcher.py`
+- `games/src/shared/__init__.py`
+- `games/src/space/__init__.py`
+- `games/src/space/geometry.py`
+- `games/src/space/ivm.py`
+- `games/src/space/quadrays.py`
+- `games/src/space/xyz.py`
+- `scripts/_docxology_standard/__init__.py`
+- `scripts/_docxology_standard/compliance.py`
+- `scripts/_docxology_standard/manuscript.py`
+- `scripts/_docxology_standard/versioning.py`
+- `scripts/build_api_docs.py`
+- `scripts/check_compliance.py`
+- `scripts/check_versioning.py`
+- `scripts/render_manuscript.py`
 
-The [native graphics-free tests](../development/testing_guide.md#native-coordinate-world-and-camera-tests)
-exercise coordinate conversion, chunk routing and camera calculations.
-The [manuscript probe](../manuscript/README.md#build-the-manuscript)
-records native routing outputs and feeds the figure generator. Use the
-[real-browser verification guide](../development/testing_guide.md#real-chromium-input-and-rendering-gate)
-for actual page input and rendering evidence.
+The repository overview in [`../../README.md`](../../README.md) and
+[`../README.md`](../README.md) provides usage context.

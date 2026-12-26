@@ -148,3 +148,18 @@ Apache 2.0; see [LICENSE](LICENSE).
 ## Acknowledgments
 
 Inspired by Minecraft, tetrahedral-mesh game research, and quadray/Synergetics work associated with R. Buckminster Fuller and Kirby Urner. Mathematical inspiration does not imply validation of every experimental geometry or gameplay claim.
+
+<!-- docxology-public-standard -->
+## Public-repository standard
+
+This repository follows the docxology public-repository standard
+([`docs/repository-standard.md`](docs/repository-standard.md)).
+
+- **Documentation:** [`docs/README.md`](docs/README.md) · [`docs/documentation-index.md`](docs/documentation-index.md) · [`docs/verification.md`](docs/verification.md)
+- **Guides:** [`docs/guides/getting-started.md`](docs/guides/getting-started.md) · [`docs/guides/testing.md`](docs/guides/testing.md) · [`docs/guides/manuscript-rendering.md`](docs/guides/manuscript-rendering.md) · [`docs/guides/versioning-and-releases.md`](docs/guides/versioning-and-releases.md)
+- **Manuscript:** [`docs/manuscript/README.md`](docs/manuscript/README.md)
+- **API reference:** [`docs/api/README.md`](docs/api/README.md)
+- **Tests:** `python3 .github/scripts/check_doc_links.py && python3 games/run_games.py --validate && python3 games/run_games.py --test` (see [`tests/`](tests/) and CI under [`.github/workflows/`](.github/workflows/))
+- **License:** see [`LICENSE`](LICENSE)
+- **Citation:** see [`CITATION.cff`](CITATION.cff) and [`CHANGELOG.md`](CHANGELOG.md)
+

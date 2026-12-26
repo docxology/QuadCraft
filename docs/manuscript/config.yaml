@@ -2,6 +2,7 @@ manuscript_dir: docs/manuscript
 
 paper:
   title: "Physical Quadrays and Cartesian Chunk Routing in QuadCraft"
+  version: "0.6.0"
 
 authors:
   - name: Daniel Ari Friedman
@@ -25,3 +26,12 @@ render:
     slides: false
     docx: false
     epub: false
+
+files:
+  - 00_abstract.md
+  - 01_introduction.md
+  - 02_methods.md
+  - 03_results.md
+  - 04_discussion.md
+  - 05_reproducibility.md
+  - 99_references.md
