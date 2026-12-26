@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+## 0.6.0 - 2026-12-26
+
+### Added
+
+- Docxology public-repository standard documentation, verification, API index, compliance profile, and standard-check scripts.
+
+
 ## v0.6.0 — 2026-11-09
 
 ### Finite fields and gameplay decisions

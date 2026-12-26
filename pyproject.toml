@@ -1,0 +1,6 @@
+[project]
+name = "quadcraft"
+version = "0.6.0"
+description = "Tetrahedral voxel and quadray geometry experiments plus a thirty-game browser portfolio, with native C++17 and JavaScript runtime families and documented boundaries."
+requires-python = ">=3.11"
+dependencies = []
