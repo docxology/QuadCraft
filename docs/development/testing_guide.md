@@ -24,7 +24,7 @@ ctest --test-dir build-core --output-on-failure --no-tests=error
 ctest --test-dir build-core -R quadray_test --output-on-failure --no-tests=error
 ```
 
-[`CMakeLists.txt`](../../CMakeLists.txt) registers `quadray_test`, `world_chunk_test` and `camera_test` without graphical dependencies. Names are lowercase and filters are case-sensitive. Coordinate tests cover embedding/normalization/distance; [`world_chunk_test.cpp`](../../tests/world_chunk_test.cpp) covers Cartesian chunk keys, negative floors and local/world conversion; [`camera_test.cpp`](../../tests/camera_test.cpp) covers actual view/projection, scroll/aspect/frustum behavior and initial cached position. None creates a GL context or proves render output, picking or driver lifetime.
+[`CMakeLists.txt`](../../CMakeLists.txt) registers `quadray_test`, `world_chunk_test` and `camera_test` without graphical dependencies. Names are lowercase and filters are case-sensitive. Coordinate tests cover embedding/normalization/distance; [`world_chunk_test.cpp`](../../tests/world_chunk_test.cpp) covers Cartesian chunk keys, negative floors, first edits before loading, cell volumes, pairwise separation, shared triangles and regular element geometry; [`camera_test.cpp`](../../tests/camera_test.cpp) covers actual view/projection, scroll/aspect/frustum behavior and initial cached position. None creates a GL context or proves render output, picking or driver lifetime.
 
 `./build.sh --no-run --test` uses cached options in `build/` and runs all
 configured tests. For a graphical build on Linux without a display, use
@@ -46,13 +46,15 @@ Install the [Mesa/GLFW/GLEW/Xvfb dependencies](setup_guide.md#linux-software-ope
 
 | Consumer | Boundary and artifacts |
 |---|---|
-| [`native_render_test`](../../tests/native_render_test.cpp) | Reads the production uploaded VBO and independently checks all four outward windings/normals; renders exterior faces under CCW culling, checks color/geometric depth and zoom coverage; writes `native-artifacts/face-0.ppm` through `face-3.ppm`. |
+| [`native_render_test`](../../tests/native_render_test.cpp) | Reads the production uploaded VBO to check which face each opaque neighbor hides, transparent neighbors, outward winding and normals; renders exterior faces under CCW culling, checks color/geometric depth and zoom coverage; writes `native-artifacts/face-0.ppm` through `face-3.ppm`. |
 | [`native_gameplay_test`](../../tests/native_gameplay_test.cpp) | Actual loaded-world camera movement/dirty-budget and edited-mesh behavior; real GL mesh/shader deletion in the owner's live context with repeated cleanup; a populated partial-ownership fixture, not every injected initialization-failure branch. A deliberately slow real reclamation must still finish its bounded frames and write `native-artifacts/slow-frame.ppm`; early-close bounded runs must throw. |
 | [`native_application_smoke`](../../tests/native_application_smoke.cmake) | Removes its own stale `application.ppm`, runs the actual executable for 24 frames and independently consumes that exact P6 file using [`native_capture_check`](../../tests/native_capture_check.cpp), requiring a complete payload and at least 100 pixels differing from the first. The checker is not a separate CTest. |
 
 The executable's `--frames N --capture output.ppm` contract is completion-or-error, not a wall-time promise. Slow synchronous loading cannot shorten a bounded run; capture-write and early-close failures return nonzero. Pixel variation checks capture integrity, not exhaustive scene correctness.
 
 The [native workflow](../../.github/workflows/native-build.yml) runs Debug/Release graphics-free configurations separately from real llvmpipe/Xvfb consumers. It uploads the capture directory as `native-mesa-framebuffers` and the exact application PPM as `native-mesa-application`, both fail-on-missing; face captures alone cannot satisfy the latter. Consult the [workflow index](https://github.com/docxology/QuadCraft/actions/workflows/native-build.yml) for executed results. These prepared commands/gates are **not** a claim of a current graphical build, framebuffer receipt or CI pass.
+
+For a manual [native controls](../../README.md#controls) check, hold either Shift key while stationary. The camera should stay level. Hold Page Down to descend, then add Shift to speed up the descent. Repeat with the cursor captured and released. While captured, Space should ascend.
 
 ## Portfolio logic and structural QA
 

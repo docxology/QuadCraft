@@ -542,8 +542,10 @@ void Game::drawCoordinateOverlay() {
     };
     chunkShader->setMat4("model", model.data());
     
-    // Draw the axis lines with thicker lines for visibility
-    glLineWidth(3.0f);
+    // Forward-compatible core contexts (including macOS) reject wide lines.
+    GLint flags = 0;
+    glGetIntegerv(GL_CONTEXT_FLAGS, &flags);
+    glLineWidth((flags & GL_CONTEXT_FLAG_FORWARD_COMPATIBLE_BIT) ? 1.0f : 3.0f);
     
     // Use explicit line mode
     axesMesh.render(GL_LINES);

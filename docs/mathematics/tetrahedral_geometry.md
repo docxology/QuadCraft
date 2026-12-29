@@ -35,18 +35,28 @@ The [IVM contact graph](ivm_synergetics.md#connection-to-quadcraft), native elem
 
 Native [TetrahedralElement](../../src/core/world/TetrahedralElement.h) contains a normalized `Quadray position` and `Block::BlockID blockId`. It exposes solidity/transparency queries and vertex/face arrays. It does **not** contain the orientation field or `containsPoint` method shown in earlier versions of this document.
 
-For anchor $c=E(\text{position})$ and hardcoded size $s=0.5$, `getVertices()` returns $c$ plus
+For anchor $c=E(\text{position})$ and circumradius $s=0.5$, `getVertices()` returns $c$ plus
 
 $$
-(0,s,0),\quad (2s/3,-s/3,0),\quad
-(-s/3,-s/3,\sqrt2s/3),\quad(-s/3,-s/3,-\sqrt2s/3).
+(0,s,0),\quad (2\sqrt{2}s/3,-s/3,0),\quad
+(-\sqrt{2}s/3,-s/3,\sqrt{6}s/3),\quad(-\sqrt{2}s/3,-s/3,-\sqrt{6}s/3).
 $$
 
-These offsets have mean zero, but **are not regular**, despite the source comment: at $s=0.5$, squared edge lengths $|v_0-v_1|^2=5/9$ and $|v_2-v_3|^2=2/9$ differ. Ideal regular-tetrahedron edge/area formulas therefore must not be presented as measurements of this native mesh. The fixed shape is also not a retained copy of the five corner-index tetrahedra sampled by [TerrainGenerator](../../src/core/world/TerrainGenerator.h), which stores only their anchors and block IDs. This representation does not establish a gap-free, nonoverlapping cube subdivision or regular honeycomb.
+The offsets sum to zero, have squared length $s^2$ and have pairwise dot product $-s^2/3$. Each squared edge length is therefore $2s^2+2s^2/3=2/3$ before the mesher's inset.
+
+### Terrain Cell Subdivision
+
+[TerrainGenerator](../../src/core/world/TerrainGenerator.h) uses a different geometry for sampling. In units of one cell side, the four cube corners with even **global** coordinate sum form the central tetrahedron. Each odd corner and its three edge neighbors form a corner tetrahedron. Adjacent cells split their common square along the same diagonal connecting its two even corners, including at chunk boundaries.
+
+For cell side $h$, the three perpendicular edges at each odd corner give volume $h^3/6$. The central edge vectors from one vertex are, up to axis reflections, $h(1,1,0)$, $h(1,0,1)$ and $h(0,1,1)$. Their absolute determinant is $2h^3$, giving volume $h^3/3$. The five volumes sum to $h^3$.
+
+Each corner tetrahedron lies within Manhattan distance $h$ of its odd vertex. The three edge neighbors form both its opposite face and one face of the central tetrahedron. That face lies at distance $h$ in the corner's octant, with the remaining central vertex strictly beyond the plane. Distinct odd corners are $2h$ apart in this metric, so their interiors cannot intersect either. The five closed tetrahedra lie in the cube and fill its volume without interior overlap.
+
+Only the non-air centroids and material IDs survive generation. The regular display elements at those anchors do not reproduce the sampling subdivision.
 
 ### Tetrahedral Mesh Generation
 
-[ChunkMesher](../../src/render/mesh/ChunkMesher.cpp) obtains the four native vertices, insets them slightly toward their vertex mean and adds the Cartesian chunk origin. For each candidate exposed face it emits an outward counter-clockwise triangle with a matching outward normal, swapping the second/third vertex order when the initial cross product points inward. Block/face colors are applied and texture coordinates remain unused zeros. Its neighbor query renders a face when the reflected candidate neighbor is air or transparent; correct emitted winding does not prove exact face-sharing topology. Edits invalidate only their own chunk, so neighbor boundary faces can remain stale until explicit invalidation or reload; see [chunk limits](../development/chunk_system.md#dirty-meshes-and-boundaries).
+[ChunkMesher](../../src/render/mesh/ChunkMesher.cpp) obtains the four native vertices, insets them slightly toward their vertex mean and adds the Cartesian chunk origin. For each candidate exposed face it emits an outward counter-clockwise triangle with a matching outward normal, swapping the second/third vertex order when the initial cross product points inward. Block/face colors are applied and texture coordinates remain unused zeros. The mesher pairs each triangle with the reflected sample at the same index in `getFaces()` order and renders it when that sample is air or transparent. Edits invalidate only their own chunk, so neighbor boundary faces can remain stale until explicit invalidation or reload; see [chunk limits](../development/chunk_system.md#dirty-meshes-and-boundaries).
 
 ### Vertex Positions
 
@@ -60,7 +70,7 @@ It has edge 2 and Euclidean volume $2\sqrt2/3$. Omitting $1/\sqrt2$ produces edg
 
 ### Adjacency and Connectivity
 
-A tetrahedron has four faces, but this does not prove that any four stored neighbors tile around it. Native [TetraChunk.getNeighbors](../../src/core/world/TetraChunk.cpp) computes candidate centers as $2f-c$ for face centroid $f$ and anchor $c$. This is a central reflection through the face centroid, not generally reflection through the face plane. It is used as a storage/visibility heuristic, not a validated volumetric adjacency structure.
+A tetrahedron has four faces, but this does not prove that any four stored neighbors tile around it. Native [TetraChunk.getNeighbors](../../src/core/world/TetraChunk.cpp) computes candidate centers as $2f-c$ for face centroid $f$ and anchor $c$. For this regular element the center-to-centroid direction is perpendicular to the face, so this also reflects the center across its plane. The resulting position is a visibility sample. The storage map need not contain a face-sharing tetrahedron there.
 
 ### Raycasting
 

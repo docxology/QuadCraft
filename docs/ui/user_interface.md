@@ -77,7 +77,7 @@ The [standalone HTML](../../src/js/experiments/browser/QuadCraft_Complete_Standa
 - Captured left/right clicks request block removal/stone placement using the camera ray-march result. Wheel input changes camera zoom, not an inventory slot.
 - F1 toggles wireframe; F2 toggles the coordinate overlay. The overlay consists of four colored world-space lines placed in front of the camera, not a labeled screen-corner compass.
 - Tab capture and F4 console distance-report toggles are present in polling branches, but the key callback also writes their shared key-state array. This source interaction prevents documenting them as runtime-proven reliable one-shot toggles.
-- Shift/Control modify speed. Do not advertise Shift as working downward movement: its captured downward branch also requires `!shift`, conflicting with its own modifier state.
+- Either Shift key boosts movement speed by 5×, Control by 20×, and both modifiers together by 50×. Use Page Down to descend.
 
 [`Game::reportFrameTime`](../../src/game/Game.cpp) writes FPS and rendered-chunk count into the window title. Position/distance diagnostics in `Input.h` use standard output, not an on-screen F3/F4 coordinate panel. No native inventory-selection hotbar is wired in these paths.
 

@@ -28,6 +28,46 @@ unsigned int coveredPixels() {
     return count;
 }
 
+void exerciseFaceVisibility() {
+    // In getFaces() order, put each reflected sample across a chunk boundary
+    // so the uploaded chunk contains only the tetrahedron under test.
+    const std::array<Vector3, 4> centers = {{
+        {8, 8, 15.875f}, {0.125f, 8, 8}, {8, 8, 0.125f}, {8, 0.125f, 8}
+    }};
+    for (std::size_t face = 0; face < centers.size(); ++face) {
+        World world;
+        const auto chunk = world.getChunk(0, 0, 0);
+        const auto position = Quadray::fromCartesian(centers[face]);
+        chunk->setBlock(position, Block::STONE_BLOCK);
+        const auto neighbor = chunk->chunkToWorldSpace(chunk->getNeighbors(position)[face]);
+        require(world.worldToChunkCoords(neighbor.toCartesian()) != std::make_tuple(0, 0, 0),
+                "Expected a cross-chunk neighbor");
+        world.setBlock(neighbor, Block::STONE_BLOCK);
+        ChunkMesher mesher(world);
+        const auto mesh = mesher.createMeshForChunk(*chunk);
+        require(mesh->getVertexCount() == 9 && mesh->getIndexCount() == 9,
+                "An opaque neighbor must hide one face");
+
+        std::array<Vertex, 9> vertices;
+        glGetBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices.data());
+        require(glGetError() == GL_NO_ERROR, "Cannot read culled mesh");
+        const Vector3 towardNeighbor = neighbor.toCartesian() - centers[face];
+        for (int i = 0; i < 9; i += 3) {
+            const Vector3 centroid = (vertices[i].position + vertices[i + 1].position +
+                                      vertices[i + 2].position) / 3.0f;
+            // Only the blocked face lies toward this sample. Counting faces
+            // alone would miss a swap between two neighbor indices.
+            require((centroid - centers[face]).dot(towardNeighbor) < 0,
+                    "Mesher emitted the face facing an opaque neighbor");
+        }
+
+        world.setBlock(neighbor, Block::WATER_BLOCK);
+        const auto transparent = mesher.createMeshForChunk(*chunk);
+        require(transparent->getVertexCount() == 12 && transparent->getIndexCount() == 12,
+                "A transparent neighbor must leave all four faces visible");
+    }
+}
+
 void exercise(const std::string& directory) {
     World world;
     auto chunk = world.getChunk(1, -1, 2);
@@ -142,6 +182,7 @@ int main(int argc, char** argv) {
         try {
             const std::string directory = argc > 1 ? argv[1] : "native-artifacts";
             std::filesystem::create_directories(directory);
+            exerciseFaceVisibility();
             exercise(directory);
         } catch (const std::exception& error) {
             std::cerr << error.what() << '\n';

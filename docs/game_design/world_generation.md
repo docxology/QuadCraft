@@ -11,12 +11,12 @@ The native prototype and portfolio Minecraft initialize different worlds. Neithe
 [TetraChunk.generate()](../../src/core/world/TetraChunk.cpp) clears existing elements and invokes a static [TerrainGenerator](../../src/core/world/TerrainGenerator.h). The generator:
 
 1. Samples an $8\times8\times8$ Cartesian grid inside each side-16 Cartesian chunk, giving sample-cube side 2.
-2. Constructs each sample cube's eight corners and visits five hardcoded four-corner index groups.
+2. Splits each cube into [five tetrahedra](../mathematics/tetrahedral_geometry.md#terrain-cell-subdivision), alternating the orientation by global cell parity.
 3. Averages each group's four vertices to obtain an anchor.
 4. Chooses a block type from Cartesian height and field values.
 5. Converts a non-air anchor into chunk-local quadrays and stores its block ID.
 
-Only anchors and IDs survive this process. The native rendered element uses separate fixed offsets; it does **not** retain each group's cube-corner vertices. Therefore the five groups do not establish a faithful rendered cube subdivision, nonoverlap or a space-filling regular tetrahedral honeycomb.
+Only anchors and IDs survive this process. The renderer uses separate regular tetrahedra at the anchors, so the sampling subdivision gives no guarantee of gap-free rendered geometry.
 
 ### Native Noise Generation
 
@@ -32,7 +32,7 @@ Defaults in the constructor include terrain scale 0.02, terrain amplitude 32, ca
 
 [World](../../src/core/world/World.h) owns cubic **Cartesian** chunks. Each key is the floor of Cartesian position divided by `CHUNK_SIZE`, independently on each axis, including negative coordinates. Local quadrays come from subtracting that chunk's Cartesian origin and applying the continuous inverse.
 
-`getChunk` creates an empty chunk if absent; `getOrCreateChunk` generates a newly created chunk. These operations are not interchangeable generation guarantees. Native update paths generate an approximate spherical neighborhood of chunk indices and may unload distant nonvisible chunks, with source-defined distance/height adjustments. This is native behavior, not a feature of Minecraft's board map. It does not establish persistent infinite worlds: there is no generation seed/persistence guarantee implied by these methods.
+`getChunk` can allocate empty storage. `World::setBlock` uses `getOrCreateChunk` to generate a missing chunk before applying the edit. Native update paths generate an approximate spherical neighborhood of chunk indices and may unload distant nonvisible chunks, with source-defined distance/height adjustments. This is native behavior, not a feature of Minecraft's board map. It does not establish persistent infinite worlds: there is no generation seed/persistence guarantee implied by these methods.
 
 ## Portfolio Minecraft Initial Terrain
 

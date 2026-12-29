@@ -90,7 +90,7 @@ For actual tetrahedron vertices $v_0,\ldots,v_3$, first calculate
 
 $$V_{\rm XYZ}=\frac{|\det(v_1-v_0,v_2-v_0,v_3-v_0)|}{6}.$$
 
-Only then apply a declared volume-unit conversion. The shared `Quadray.cellVolume()` returns the gameplay constant 0.375. Although $(1/\sqrt2)^3S3=3/8$ arithmetically, that constant is not a geometric proof of the volume of every element, board slot, or rendered tetrahedron. In particular, [`TetrahedralElement::getVertices`](../../src/core/world/TetrahedralElement.h) uses its own nonregular offsets; it is not the edge-2 reference tetrahedron.
+Only then apply a declared volume-unit conversion. The shared `Quadray.cellVolume()` returns the gameplay constant 0.375. Although $(1/\sqrt2)^3S3=3/8$ arithmetically, that constant is not a geometric proof of the volume of every element, board slot, or rendered tetrahedron. In particular, [`TetrahedralElement::getVertices`](../../src/core/world/TetrahedralElement.h) uses a regular display tetrahedron of circumradius 0.5, distinct from the edge-2 reference tetrahedron.
 
 ### September 2024 Developments
 

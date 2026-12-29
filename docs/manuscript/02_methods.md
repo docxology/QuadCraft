@@ -10,6 +10,6 @@ coordinate round trips by the existing tests.
 For each point, the probe asks the native world for its Cartesian
 chunk key. It also writes a dirt block through the first point's
 unshifted quadray, reads it through the shifted quadray, and checks an
-adjacent position for air. The Python build step converts the measured
-rows into a JSON evidence record and draws the figure using their
-world positions and actual chunk keys.
+adjacent position one unit above it for air. The Python build step
+converts the measured rows into a JSON evidence record and draws the
+figure using their world positions and actual chunk keys.

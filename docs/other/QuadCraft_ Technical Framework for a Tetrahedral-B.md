@@ -58,7 +58,7 @@ The generator stores centers and block IDs, not the candidate corner sets. Conse
 
 Marching tetrahedra extracts an isosurface by interpolating scalar samples on tetrahedral edges. The native [`ChunkMesher.cpp`](../../src/render/mesh/ChunkMesher.cpp) instead emits triangles from stored element vertices when a neighbor is air or transparent. It is exposed-face meshing, not marching tetrahedra.
 
-[`TetrahedralElement::getVertices`](../../src/core/world/TetrahedralElement.h) uses fixed Cartesian offsets at size 0.5. Despite its comments, those offsets are not regular: squared edge lengths 0–1 and 2–3 are respectively $5/9$ and $2/9$. Neither regularity nor a gap-free tetrahedral–octahedral tessellation follows from this source. The mesher also insets faces; source presence is not a geometric validation or rendering-quality result.
+[`TetrahedralElement::getVertices`](../../src/core/world/TetrahedralElement.h) returns a regular tetrahedron of circumradius 0.5. The mesher insets its faces. The [sampling subdivision](../mathematics/tetrahedral_geometry.md#terrain-cell-subdivision) and the displayed geometry have different vertices.
 
 ### LOD Support for Tetrahedral Meshes
 

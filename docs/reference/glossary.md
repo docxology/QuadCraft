@@ -118,7 +118,7 @@ Querying a ray for intersections. Native [`Input.h`](../../src/game/Input.h) sam
 
 ### Regular Tetrahedron
 
-A tetrahedron with six equal edges. The native `TetrahedralElement.getVertices()` offsets are not a regular tetrahedron despite their source comments: with `size=0.5`, squared edges 0–1 and 2–3 are `5/9` and `2/9`. Do not transfer ideal regular-tetrahedron volumes or tiling properties to that display model.
+A tetrahedron with six equal edges. The [native display element](../mathematics/tetrahedral_geometry.md#tetrahedral-element-class) has circumradius `0.5` and squared edge length `2/3` before the rendering inset.
 
 ## S
 
