@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <cmath>
 #include "../coordinate/Quadray.h"
 #include "Block.h"
 
@@ -35,25 +37,19 @@ public:
     
     // Get the four vertices of this tetrahedron in Cartesian space
     std::array<Vector3, 4> getVertices() const {
-        // Convert position to Cartesian
-        Vector3 center = position.toCartesian();
-        
-        // Size of each tetrahedron (can be adjusted)
-        const float size = 0.5f;
-        
-        // Calculate vertices for a regular tetrahedron
-        // These constants create a perfect regular tetrahedron
-        const float sqrt2 = 1.414213562f; // √2
-        
-        std::array<Vector3, 4> vertices;
-        // Vertex at the top
-        vertices[0] = center + Vector3(0, size, 0);
-        // Three vertices at the base forming an equilateral triangle
-        vertices[1] = center + Vector3(2.0f * size / 3.0f, -size / 3.0f, 0);
-        vertices[2] = center + Vector3(-size / 3.0f, -size / 3.0f, sqrt2 * size / 3.0f);
-        vertices[3] = center + Vector3(-size / 3.0f, -size / 3.0f, -sqrt2 * size / 3.0f);
-        
-        return vertices;
+        const Vector3 center = position.toCartesian();
+        constexpr float radius = 0.5f;
+        constexpr float third = radius / 3.0f;
+        constexpr float x = Quadray::ROOT2 * third;
+        const float z = std::sqrt(6.0f) * third;
+
+        // A regular tetrahedron with the base one third of the radius below the center.
+        return {{
+            center + Vector3(0, radius, 0),
+            center + Vector3(2.0f * x, -third, 0),
+            center + Vector3(-x, -third, z),
+            center + Vector3(-x, -third, -z)
+        }};
     }
     
     // Get the four faces of this tetrahedron (each face is a triangle)

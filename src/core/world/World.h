@@ -96,9 +96,9 @@ public:
         Vector3 cartesian = worldPos.toCartesian();
         auto [chunkX, chunkY, chunkZ] = worldToChunkCoords(cartesian);
         
-        // Get or create the chunk
-        auto chunk = getChunk(chunkX, chunkY, chunkZ);
-        
+        // Generate missing terrain before the edit, including removals.
+        auto chunk = getOrCreateChunk(chunkX, chunkY, chunkZ);
+
         // Convert world coordinates to local chunk coordinates
         Quadray localPos = chunk->worldToChunkSpace(worldPos);
         

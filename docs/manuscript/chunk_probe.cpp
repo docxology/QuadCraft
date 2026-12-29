@@ -37,7 +37,8 @@ int main() {
         }
         if (i == 0) {
             world.setBlock(point, Block::DIRT_BLOCK);
-            const auto adjacent = Quadray::fromCartesian(Vector3(-19.0f, 5.0f, 5.0f));
+            // A unit step upward stays off the procedural terrain centroids.
+            const auto adjacent = Quadray::fromCartesian(Vector3(-20.0f, 6.0f, 5.0f));
             if (world.getBlock(shifted) != Block::DIRT_BLOCK ||
                 world.getBlock(adjacent) != Block::AIR_BLOCK) {
                 std::cerr << "Unexpected block lookup at negative position\n";

@@ -16,7 +16,7 @@ They have squared length $3/2$, pairwise dot product $-1/2$, and sum zero. Thus 
 
 The four permutations of $(1,0,0,0)$ give a regular tetrahedron of Cartesian edge 2. Their negatives have canonical coordinates given by the four permutations of $(0,1,1,1)$. The six permutations of $(1,1,0,0)$ give an octahedron of edge 2, and the twelve permutations of $(0,1,1,2)$ give a cuboctahedron of edge and vertex radius 2.
 
-These are vertex sets, not an implemented cell decomposition. The native [`TetrahedralElement`](../../src/core/world/TetrahedralElement.h) supplies different Cartesian offsets, which are not regular despite its comments; it is not the regular generator tetrahedron.
+These are vertex sets, not an implemented cell decomposition. The native [`TetrahedralElement`](../../src/core/world/TetrahedralElement.h) uses a regular tetrahedron of circumradius 0.5, distinct from the coefficient-endpoint tetrahedron.
 
 ### Comparison with Cartesian Coordinates
 

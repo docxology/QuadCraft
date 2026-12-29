@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Draw the axis overlay at a supported line width on forward-compatible OpenGL contexts.
+- Generate terrain before the first world edit in an unloaded chunk so additions and removals survive loading and reach the mesh queue.
+- Split each native terrain cell into five tetrahedra with matching diagonals across cells and chunks.
+- Restore six equal edges on native display elements and check each triangle against its own reflected neighbor.
+- Remove the unreachable Shift descent branch. Page Down descends in both capture modes, and Shift still boosts speed.
+
 ## 0.6.0 - 2026-12-26
 
 ### Added

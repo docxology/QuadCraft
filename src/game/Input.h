@@ -220,16 +220,12 @@ public:
                 hasMoved = true;
             }
             
-            // Additional vertical movement 
+            // Space also ascends while captured. Page Down descends in both modes.
             if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS) {
                 cam.processKeyboard(UP, deltaTime * speedMultiplier);
                 hasMoved = true;
             }
-            if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS && !shift) {
-                cam.processKeyboard(DOWN, deltaTime * speedMultiplier);
-                hasMoved = true;
-            }
-            
+
             // Process block placement/removal if mouse buttons are pressed
             if (isLeftMousePressed || isRightMousePressed) {
                 // Cast ray to find block to interact with

@@ -111,8 +111,8 @@ Ordinary `run_games.py --test` runs Node/Python logic suites, not this Chromium 
 
 The following refer to native [`Input.h`](src/game/Input.h), not the historical browser experiment or every portfolio game:
 
-- Arrow keys: drone-like forward/back/left/right; Page Up/Down: vertical motion, with or without mouse capture.
-- WASD and Space: captured-mouse movement/up. Shift/Control modify movement speed; do not assume Shift is a working down binding (Page Down is).
+- Arrow keys move the camera. Page Up ascends and Page Down descends, with or without mouse capture.
+- With the mouse captured, WASD also moves the camera and Space ascends. Shift and Control adjust movement speed.
 - Mouse look requires capture; wheel adjusts camera zoom.
 - Left click captures the cursor when free; when captured, left/right block actions remove/place stone if the sampled ray finds a stored block.
 - Tab toggles capture. Escape releases capture when captured and requests exit when free.

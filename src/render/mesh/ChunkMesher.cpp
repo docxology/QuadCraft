@@ -97,30 +97,22 @@ std::shared_ptr<Mesh> ChunkMesher::createMeshForChunk(const TetraChunk& chunk) {
             tetraVerts[i] = tetraVerts[i] + (center - tetraVerts[i]) * insetFactor + chunkOrigin;
         }
         
-        // Get the neighbors of this element
-        std::array<Quadray, 4> neighbors = chunk.getNeighbors(pos);
-        
-        // For each face of the tetrahedron
-        for (int i = 0; i < 4; i++) {
-            // Check if this face should be rendered (if it's exposed to air or a transparent block)
-            if (shouldRenderFace(chunk, pos, neighbors[i])) {
-                // Face vertices (all tetrahedron faces are triangles)
-                // The face opposite to vertex i is made up of the other three vertices
-                std::array<int, 3> faceIndices;
-                int idx = 0;
-                for (int j = 0; j < 4; j++) {
-                    if (j != i) {
-                        faceIndices[idx++] = j;
-                    }
-                }
-                
+        // getNeighbors reflects through each triangle in getFaces() order.
+        const auto neighbors = chunk.getNeighbors(pos);
+        const auto faces = element.getFaces();
+        for (std::size_t face = 0; face < faces.size(); ++face) {
+            if (shouldRenderFace(chunk, pos, neighbors[face])) {
+                auto faceIndices = faces[face];
+                // Vertex indices sum to 6. The missing one controls winding and shading.
+                const int opposite = 6 - faceIndices[0] - faceIndices[1] - faceIndices[2];
+
                 // Calculate face normal (pointing outward)
                 Vector3 edge1 = tetraVerts[faceIndices[1]] - tetraVerts[faceIndices[0]];
                 Vector3 edge2 = tetraVerts[faceIndices[2]] - tetraVerts[faceIndices[0]];
                 Vector3 normal = edge1.cross(edge2).normalized();
                 
                 // CCW winding and the lighting normal must both point outward.
-                Vector3 toOpposite = tetraVerts[i] - tetraVerts[faceIndices[0]];
+                Vector3 toOpposite = tetraVerts[opposite] - tetraVerts[faceIndices[0]];
                 if (normal.dot(toOpposite) > 0) {
                     std::swap(faceIndices[1], faceIndices[2]);
                     normal = normal * -1.0f;
@@ -128,9 +120,9 @@ std::shared_ptr<Mesh> ChunkMesher::createMeshForChunk(const TetraChunk& chunk) {
                 
                 // Add slight color variation for each face to enhance tetrahedral perception
                 Vector3 faceColor = color;
-                faceColor.x = clamp(faceColor.x + 0.05f * i, 0.0f, 1.0f);
-                faceColor.y = clamp(faceColor.y - 0.03f * i, 0.0f, 1.0f);
-                faceColor.z = clamp(faceColor.z + 0.04f * (i % 2), 0.0f, 1.0f);
+                faceColor.x = clamp(faceColor.x + 0.05f * opposite, 0.0f, 1.0f);
+                faceColor.y = clamp(faceColor.y - 0.03f * opposite, 0.0f, 1.0f);
+                faceColor.z = clamp(faceColor.z + 0.04f * (opposite % 2), 0.0f, 1.0f);
                 
                 // Add vertices and indices for this face
                 unsigned int baseIndex = static_cast<unsigned int>(vertices.size());

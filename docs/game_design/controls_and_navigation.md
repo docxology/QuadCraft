@@ -52,14 +52,14 @@ The native [Input](../../src/game/Input.h) source defines a different camera and
 | Arrow keys | Camera motion even without capture |
 | Page Up / Page Down | Vertical camera motion even without capture |
 | Space while captured | Upward camera motion, not a gravity-based jump |
-| Shift / Control / both | Speed multipliers, further scaled by distance from origin |
+| Shift / Control / both | Speed only, at 5× / 20× / 50×, further scaled by distance from origin |
 | Home / End | Large forward/back debug movement |
 | Captured left/right button | On sampled hit: remove / place stone at previous ray sample |
 | Scroll wheel | Camera scroll processing |
 | `F1`, `F2` | Key callback requests wireframe / overlay toggles |
 | Escape | Release capture, or request close while already uncaptured |
 
-The source also contains Tab mouse-capture and F4 console-distance polling branches. They share `keyStates` with the key callback, so this documentation does not promise that their polling edge detection works for every callback ordering. Do not infer F1–F8 menus, screenshots, jump/fall physics, a survival HUD or a reliable Shift-to-descend action: the latter's current branch combines a left-Shift press with `!shift`, while `shift` already includes left Shift.
+The source also contains Tab mouse-capture and F4 console-distance polling branches. They share `keyStates` with the key callback, so this documentation does not promise that their polling edge detection works for every callback ordering. Use Page Down to descend with or without mouse capture.
 
 Native block ray marching queries continuously converted storage keys, not geometric face intersections. These limitations matter when interpreting a missed click or adjacent-placement claim; see [geometry](../mathematics/tetrahedral_geometry.md#raycasting).
 

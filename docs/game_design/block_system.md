@@ -20,7 +20,7 @@ These are simple material flags, not implemented hardness, resistance, density, 
 
 Native [TetrahedralElement](../../src/core/world/TetrahedralElement.h) stores normalized position and block ID, exposes four vertices and four triangular faces, and queries flags through the registry. It has no per-element orientation field, rotation API or point-containment method.
 
-The current fixed offsets are not a regular tetrahedron and do not retain generation's cube-corner subdivision geometry. See the [explicit offsets and unequal-edge derivation](../mathematics/tetrahedral_geometry.md#tetrahedral-element-class). Do not assign ideal tetrahedral volume, face adjacency or packing guarantees to these meshes.
+The [fixed offsets](../mathematics/tetrahedral_geometry.md#tetrahedral-element-class) form a regular tetrahedron of circumradius 0.5. The renderer reconstructs this shape at each anchor independently of the corner geometry used for terrain sampling.
 
 ## Block Data Storage
 

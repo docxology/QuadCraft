@@ -8,7 +8,7 @@ These are geometric exercises and design ideas, not instructions for implemented
 
 ### Slopes and Angles
 
-An ideal regular tetrahedron has equilateral triangle faces, a $70.53^\circ$ interior dihedral angle and $109.47^\circ$ between center-to-vertex directions. None of these makes every visible slope $60^\circ$: slope depends on orientation and the chosen vertical axis. The current native element's fixed offsets are not regular; portfolio Minecraft displays projected square markers, not a face-matched tetrahedral mesh.
+An ideal regular tetrahedron has equilateral triangle faces, a $70.53^\circ$ interior dihedral angle and $109.47^\circ$ between center-to-vertex directions. None of these makes every visible slope $60^\circ$: slope depends on orientation and the chosen vertical axis. The native element uses a regular tetrahedron of circumradius 0.5. Portfolio Minecraft displays projected square markers.
 
 Regular tetrahedra alone do not tile Euclidean space. A tetrahedral-octahedral honeycomb needs an explicit cell complex, and a parity label cannot establish its face connections. Oblique coordinates are not non-Euclidean geometry.
 

@@ -1,10 +1,39 @@
 #pragma once
 
+#include <array>
 #include <cmath>
 #include "TetraChunk.h"
 #include "World.h"
 
 namespace QuadCraft {
+
+namespace terrain_detail {
+
+using Tetrahedron = std::array<Vector3, 4>;
+
+// Integer cell coordinates are global, including across negative chunk boundaries.
+inline std::array<Tetrahedron, 5> splitCell(int x, int y, int z, float size) {
+    // Use the even-parity lattice vertices for the central tetrahedron. Each
+    // square face then has the same diagonal from either neighboring cell.
+    const bool odd = (x % 2 + y % 2 + z % 2) % 2 != 0;
+    std::array<Vector3, 8> v;
+    for (int i = 0; i < 8; ++i) {
+        // Bits 0, 1 and 2 select the high x, y and z ends respectively.
+        // Complementing all three bits interchanges local parity classes.
+        v[odd ? 7 - i : i] = Vector3((x + (i & 1)) * size,
+                                     (y + ((i >> 1) & 1)) * size,
+                                     (z + ((i >> 2) & 1)) * size);
+    }
+    return {{
+        {v[0], v[3], v[5], v[6]}, // central tetrahedron, volume size^3 / 3
+        {v[1], v[0], v[3], v[5]}, // four corners, each volume size^3 / 6
+        {v[2], v[0], v[3], v[6]},
+        {v[4], v[0], v[5], v[6]},
+        {v[7], v[3], v[5], v[6]}
+    }};
+}
+
+} // namespace terrain_detail
 
 class TerrainGenerator {
 public:
@@ -23,69 +52,27 @@ public:
     
     // Generate terrain for a given chunk
     void generateChunk(TetraChunk& chunk) {
-        // For each potential position in the chunk
-        const int resolution = 8; // Resolution within each chunk
-        
+        constexpr int resolution = 8;
+        constexpr float size = static_cast<float>(TetraChunk::CHUNK_SIZE) / resolution;
         for (int x = 0; x < resolution; ++x) {
             for (int y = 0; y < resolution; ++y) {
                 for (int z = 0; z < resolution; ++z) {
-                    // Convert to local position within chunk (0.0 to 1.0)
-                    float localX = static_cast<float>(x) / resolution;
-                    float localY = static_cast<float>(y) / resolution;
-                    float localZ = static_cast<float>(z) / resolution;
-                    
-                    // Convert to world position
-                    float worldX = (chunk.chunkX * TetraChunk::CHUNK_SIZE) + (localX * TetraChunk::CHUNK_SIZE);
-                    float worldY = (chunk.chunkY * TetraChunk::CHUNK_SIZE) + (localY * TetraChunk::CHUNK_SIZE);
-                    float worldZ = (chunk.chunkZ * TetraChunk::CHUNK_SIZE) + (localZ * TetraChunk::CHUNK_SIZE);
-                    
-                    // For each of the tetrahedral elements in this cube
-                    generateTetraElements(chunk, Vector3(worldX, worldY, worldZ), 
-                                         TetraChunk::CHUNK_SIZE / resolution);
+                    generateTetraElements(chunk, chunk.chunkX * resolution + x,
+                                          chunk.chunkY * resolution + y,
+                                          chunk.chunkZ * resolution + z, size);
                 }
             }
         }
-        
+
         // Mark the chunk as generated
         chunk.isGenerated = true;
     }
     
 private:
-    // Generate the tetrahedral elements for a cube at the given position
-    void generateTetraElements(TetraChunk& chunk, const Vector3& position, float size) {
-        // Create five tetrahedra that fill a cube
-        // These are the five standard tetrahedra that divide a cube
-        
-        // Get the eight corners of the cube
-        Vector3 corners[8] = {
-            position + Vector3(0, 0, 0),         // 0: bottom-left-back
-            position + Vector3(size, 0, 0),      // 1: bottom-right-back
-            position + Vector3(0, size, 0),      // 2: top-left-back
-            position + Vector3(size, size, 0),   // 3: top-right-back
-            position + Vector3(0, 0, size),      // 4: bottom-left-front
-            position + Vector3(size, 0, size),   // 5: bottom-right-front
-            position + Vector3(0, size, size),   // 6: top-left-front
-            position + Vector3(size, size, size) // 7: top-right-front
-        };
-        
-        // Define the five tetrahedra that fill the cube
-        std::array<std::array<int, 4>, 5> tetraIndices = {{
-            {0, 1, 2, 5}, // Tetrahedron 0
-            {2, 3, 5, 7}, // Tetrahedron 1
-            {0, 2, 4, 5}, // Tetrahedron 2
-            {2, 4, 5, 6}, // Tetrahedron 3
-            {2, 5, 6, 7}  // Tetrahedron 4
-        }};
-        
-        // Generate each tetrahedron
-        for (const auto& indices : tetraIndices) {
-            // Calculate the center of the tetrahedron
-            Vector3 center(0, 0, 0);
-            for (int i = 0; i < 4; ++i) {
-                center = center + corners[indices[i]];
-            }
-            center = center / 4.0f;
-            
+    void generateTetraElements(TetraChunk& chunk, int x, int y, int z, float size) {
+        for (const auto& tetra : terrain_detail::splitCell(x, y, z, size)) {
+            const Vector3 center = (tetra[0] + tetra[1] + tetra[2] + tetra[3]) / 4.0f;
+
             // Determine the block type based on noise and height
             Block::BlockID blockId = determineBlockType(center);
             
