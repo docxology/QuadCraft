@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(QuadCraft VERSION 0.6.0 LANGUAGES CXX)
+project(QuadCraft VERSION 2026.12.29 LANGUAGES CXX)
 
 # Set C++ standard
 set(CMAKE_CXX_STANDARD 17)

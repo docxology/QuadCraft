@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import argparse
 import ast
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 INDEX = ROOT / "docs" / "api" / "index.md"
 TITLE = "Physical Quadrays and Cartesian Chunk Routing in QuadCraft"
 ROOTS = ["games", "scripts"]
-VERSION = "0.6.0"
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 
 
 def _summary(node: ast.AST | None) -> str:

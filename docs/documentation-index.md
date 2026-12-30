@@ -83,11 +83,11 @@ Tetrahedral voxel and quadray geometry experiments plus a thirty-game browser po
 | [`mathematics/quadray_coordinates.md`](mathematics/quadray_coordinates.md) | repository documentation |
 | [`mathematics/tetrahedral_geometry.md`](mathematics/tetrahedral_geometry.md) | repository documentation |
 | [`other/AGENTS.md`](other/AGENTS.md) | repository documentation |
-| [`other/QuadCraft_ Technical Framework for a Tetrahedral-B.md`](other/QuadCraft_ Technical Framework for a Tetrahedral-B.md) | repository documentation |
-| [`other/Quadray Coordinates_ A Comprehensive Analysis of T.md`](other/Quadray Coordinates_ A Comprehensive Analysis of T.md) | repository documentation |
-| [`other/Quadray Coordinates_ Technical and Geometric Forma.md`](other/Quadray Coordinates_ Technical and Geometric Forma.md) | repository documentation |
+| [`other/QuadCraft_ Technical Framework for a Tetrahedral-B.md`](other/QuadCraft_%20Technical%20Framework%20for%20a%20Tetrahedral-B.md) | repository documentation |
+| [`other/Quadray Coordinates_ A Comprehensive Analysis of T.md`](other/Quadray%20Coordinates_%20A%20Comprehensive%20Analysis%20of%20T.md) | repository documentation |
+| [`other/Quadray Coordinates_ Technical and Geometric Forma.md`](other/Quadray%20Coordinates_%20Technical%20and%20Geometric%20Forma.md) | repository documentation |
 | [`other/README.md`](other/README.md) | repository documentation |
-| [`other/Technical Supplement_ Dimensional Conversion Betwe.md`](other/Technical Supplement_ Dimensional Conversion Betwe.md) | repository documentation |
+| [`other/Technical Supplement_ Dimensional Conversion Betwe.md`](other/Technical%20Supplement_%20Dimensional%20Conversion%20Betwe.md) | repository documentation |
 | [`portfolio/AGENTS.md`](portfolio/AGENTS.md) | repository documentation |
 | [`portfolio/README.md`](portfolio/README.md) | repository documentation |
 | [`portfolio/chess/AGENTS.md`](portfolio/chess/AGENTS.md) | repository documentation |
