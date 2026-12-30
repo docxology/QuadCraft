@@ -27,7 +27,7 @@ QuadCraft is the interactive application member alongside
 [QuadMath](https://github.com/docxology/QuadMath) (specification, exact mathematics and lattice algorithms) and
 [symergetics](https://github.com/docxology/symergetics) (rational geometry, transformations and research workflows).
 The [suite guide](https://github.com/docxology/symergetics/blob/main/docs/synergetics-suite.md)
-documents the Y/Z exchange and scale difference between their Cartesian embeddings, observed interoperability outcomes and source-versus-package evidence. The coordinated source versions are QuadMath 0.7.0, symergetics 1.4.0 and QuadCraft v0.6.0; version metadata is not proof of publication or binary deployment. The projects share mathematical contracts, not a production cross-language game runtime.
+documents the Y/Z exchange and scale difference between their Cartesian embeddings, observed interoperability outcomes and source-versus-package evidence. The coordinated source snapshot paired QuadMath 0.7.0, symergetics 1.4.0 and QuadCraft v0.6.0. See the [versioning guide](docs/guides/versioning-and-releases.md) for current development. Version metadata alone cannot establish publication or binary deployment. The projects share mathematical contracts, not a production cross-language game runtime.
 
 ## Overview
 

@@ -2,14 +2,15 @@ manuscript_dir: docs/manuscript
 
 paper:
   title: "Physical Quadrays and Cartesian Chunk Routing in QuadCraft"
-  version: "0.6.0"
-  date: "2026-11-09"
+  version: "2026.12.29"
+  date: "2026-12-29"
 
 authors:
   - name: Daniel Ari Friedman
     orcid: "0000-0001-6232-9096"
 
 publication:
+  release_status: unreleased
   github_repository: docxology/QuadCraft
   repository_url: https://github.com/docxology/QuadCraft
   year: "2026"

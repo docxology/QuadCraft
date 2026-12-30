@@ -10,6 +10,13 @@
 - Restore six equal edges on native display elements and check each triangle against its own reflected neighbor.
 - Remove the unreachable Shift descent branch. Page Down descends in both capture modes, and Shift still boosts speed.
 
+## [2026.12.29] (planned)
+
+### Changed
+
+- Align the development version across the project, native build, private browser gate, manuscript, citation and CodeMeta. Generate the API index version from `pyproject.toml`.
+- Correct the repository name and URL in current metadata and encode spaces in the documentation index links.
+
 ## 0.6.0 - 2026-12-26
 
 ### Added
