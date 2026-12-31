@@ -1,8 +1,10 @@
 <%@ page import="java.util.*,java.util.function.Predicate,java.util.concurrent.*,immutable.occamsjsonds.*" %><%!
 	/*
 	NETWORK SYNC DESIGN
-	- Var.js data still merges only by each Var's .t. Equal .t keeps the existing server value.
-	- Tomcat stores one newest Var value per path in V.
+	- Var.js data merges by each exact Var's .j. Parents and children merge independently.
+	- Higher .j replaces p/v and other persistent local fields. Equal .j keeps the existing server value.
+	- Var .t is browser-local and is not uploaded, stored, returned, or used as a network winner.
+	- Tomcat stores one highest-j Var value per path in V.
 	- Tomcat also stores server-only tNet beside each Var in that same server V tree.
 	- Browser V data must not upload per-Var tNet, and Tomcat must not download per-Var tNet to browsers by default.
 	- Sparse request selection is based on server-side per-Var tNet, not Var .t.
@@ -10,20 +12,20 @@
 	- Tomcat returns peer.main.tNetFrom unchanged and peer.main.tNetTo from near the end of stringInStringOut.
 	- Browser should use nextUp(previous peer.main.tNetTo) as the next peer.main.tNetFrom.
 	- Tomcat stores no per-browser cursor or identity.
-	- tNet is updated only when the server's stored .t for that Var changes.
-	- If incoming .t is older or equal and does not replace server .t, do not refresh tNet.
+	- tNet is updated only when a higher incoming .j is accepted for that exact Var.
+	- If incoming .j is lower or equal, do not refresh tNet.
 	*/
 	static String wholeState = "{\"QuadCraft\":{\"p\":0, \"v\":0}}";
 	
 	//one copy of parts of the V/Var tree.
-	//keys that start with lowercase are built in such as p v t.
+	//keys that start with lowercase are built in such as p v j.
 	//Keys that start with Capital are childs like in V.Hello.World .
 	//TODO maybe this should be made mutable so its faster,
 	//but probably the network will be the bottleneck
 	//if theres just a few players so dont worry about it for now.
 	//Also, immutable may make threading easier
 	//since you can many-read but one-write.
-	static volatile NavigableMap V = JsonDS.map("p",0., "v",0., "t",10000.); //root of V tree
+	static volatile NavigableMap V = JsonDS.map("p",0., "v",0., "j",0.); //root of V tree
 	static final Object VLock = new Object();
 	static boolean sendTNetPerVarToBrowser = false;
 	static boolean includeTNetInShouldSendVar = true;
@@ -63,7 +65,7 @@
 	}
 	
 	static String stringInStringOut(String i){
-		double serverReceiveTime = TimeId();
+		TimeId(); //real time near the start; TimeIdNext supplies unique in-between tNet values
 		maybeSystemGc();
 		if(echoInputWithoutParsing){
 			TimeId();
@@ -111,8 +113,8 @@
 				NavigableMap incoming = (NavigableMap)jsonGetElseThrow(ob,"root");
 				synchronized(VLock){
 					//in case 2 threads try to mod the tree at once. The tree is immutable (or at least used that way) but
-					//we dont want other threads changes to get ignored. Keep the newest of each Var by Var.t.
-					V = mergeMaps(V,incoming,serverReceiveTime); //update shared state on sever that multiple remote browsers sync with or parts of
+					//we dont want other threads changes to get ignored. Keep highest Var.j at each exact Var.
+					V = mergeMaps(V,incoming); //update shared state on sever that multiple remote browsers sync with or parts of
 				}
 				if(!isReadWriteSparse){
 					o = "{\"action\":\"ok\"}";
@@ -126,7 +128,7 @@
 				NavigableMap roomNode = (NavigableMap)JsonDS.jsonGet(V,path);
 				NavigableMap filtered = partsOfVTreeByMinTNet(roomNode,tNetFrom);
 				double tNetTo = TimeId();
-				NavigableMap rootOut = JsonDS.map("p",num(V,"p"), "v",num(V,"v"), "t",num(V,"t"));
+				NavigableMap rootOut = JsonDS.map("p",num(V,"p"), "v",num(V,"v"), "j",num(V,"j"));
 				if(filtered != null){
 					Object[] pathAndValue = Arrays.copyOf(path,path.length+1);
 					pathAndValue[path.length] = filtered;
@@ -207,35 +209,30 @@
 		return num(node,"t") <= serverReceiveTime + allowTimeTravellersOnlyThisManySecondsAhead;
 	}
 
-	static NavigableMap stampAcceptedIncoming(NavigableMap node, double serverReceiveTime){
+	static NavigableMap stampAcceptedIncoming(NavigableMap node){
 		if(node==null)return null;
-		boolean localAccepted = isIncomingTimeAllowed(node,serverReceiveTime);
-		TreeMap out=new TreeMap(JsonDS.mapKeyComparator);
-		if(localAccepted){
-			for(Object k:node.keySet()){
-				if(k.equals("pu")||k.equals("tNet")) continue;
-				out.put(k,node.get(k));
-			}
-			double t=num(node,"t");
-			if(t>0) out.put("tNet",TimeIdNext());
-		}else{
-			logIf(logFutureRejects, "Rejecting future incoming node t="+num(node,"t")+" serverReceiveTime="+serverReceiveTime+" node="+obToJson(node));
-			out.put("p",0.);
-			out.put("v",0.);
-			out.put("t",0.);
+		Double j=(Double)node.get("j");
+		if(j==null){
+			logIf(logMissingTimeErrors, "no j in: "+obToJson(node));
+			throw new RuntimeException("Every node must have .j");
 		}
+		TreeMap out=new TreeMap(JsonDS.mapKeyComparator);
+		for(Object k:node.keySet()){
+			if(k.equals("pu")||k.equals("t")||k.equals("tNet")) continue;
+			out.put(k,node.get(k));
+		}
+		out.put("tNet",TimeIdNext());
 		NavigableMap pu=(NavigableMap)node.get("pu");
 		TreeMap newPu=null;
 		if(pu!=null){
 			for(Object k:pu.keySet()){
-				NavigableMap kept=stampAcceptedIncoming((NavigableMap)pu.get(k),serverReceiveTime);
+				NavigableMap kept=stampAcceptedIncoming((NavigableMap)pu.get(k));
 				if(kept!=null){
 					if(newPu==null)newPu=new TreeMap(JsonDS.mapKeyComparator);
 					newPu.put(k,kept);
 				}
 			}
 		}
-		if(!localAccepted && newPu==null)return null;
 		if(newPu!=null)out.put("pu",Collections.unmodifiableNavigableMap(newPu));
 		return Collections.unmodifiableNavigableMap(out);
 	}
@@ -273,32 +270,25 @@
 		return Collections.unmodifiableNavigableMap(out);
 	}
 	
-	static NavigableMap mergeMaps(NavigableMap a,NavigableMap b,double serverReceiveTime){
-		Double ta=(Double)a.get("t");
-		Double tb=(Double)b.get("t");
-		if(ta==null||tb==null){
-			if(ta==null) logIf(logMissingTimeErrors, "no t in: ta="+obToJson(a));
-			if(tb==null) logIf(logMissingTimeErrors, "no t in: tb="+obToJson(b));
-			throw new RuntimeException("Every node must have .t");
-			/*This could be caused by t being 0 as in this code in Var*.js 2026-1-9: if(this.t){
-				ret.t = this.t; //UTC time updated. not all code will use this. but each Var is a time-series of 2 numbers: position and velocity.
-			}*/
+	static NavigableMap mergeMaps(NavigableMap a,NavigableMap b){
+		Double ja=(Double)a.get("j");
+		Double jb=(Double)b.get("j");
+		if(ja==null||jb==null){
+			if(ja==null) logIf(logMissingTimeErrors, "no j in: ja="+obToJson(a));
+			if(jb==null) logIf(logMissingTimeErrors, "no j in: jb="+obToJson(b));
+			throw new RuntimeException("Every node must have .j");
 		}
-		boolean bTimeAllowed = isIncomingTimeAllowed(b,serverReceiveTime);
-		if(!bTimeAllowed){
-			logIf(logFutureRejects, "Rejecting future incoming node t="+tb+" serverReceiveTime="+serverReceiveTime+" node="+obToJson(b));
-		}
-		boolean bNewer=bTimeAllowed && tb>ta;
-		NavigableMap newer=bNewer?b:a;
+		boolean bHigher=jb>ja;
+		NavigableMap higher=bHigher?b:a;
 
 		TreeMap out=new TreeMap(JsonDS.mapKeyComparator);
-		for(Object k:newer.keySet()){
-			if(k.equals("t")||k.equals("tNet")||k.equals("pu")) continue;
-			out.put(k,newer.get(k));			//local scalars once
+		for(Object k:higher.keySet()){
+			if(k.equals("j")||k.equals("t")||k.equals("tNet")||k.equals("pu")) continue;
+			out.put(k,higher.get(k));			//local scalars once
 		}
-		out.put("t",bNewer?tb:ta);				//write .t once
-		if(bNewer){
-			if(tb>0) out.put("tNet",TimeIdNext());
+		out.put("j",bHigher?jb:ja);				//write .j once
+		if(bHigher){
+			out.put("tNet",TimeIdNext());
 		}else{
 			double tNet=num(a,"tNet");
 			if(tNet!=0) out.put("tNet",tNet);
@@ -315,7 +305,7 @@
 			for(Object k:keys){
 				NavigableMap ca=pa==null?null:(NavigableMap)pa.get(k);
 				NavigableMap cb=pb==null?null:(NavigableMap)pb.get(k);
-				NavigableMap c = ca==null ? stampAcceptedIncoming(cb,serverReceiveTime) : (cb==null ? ca : mergeMaps(ca,cb,serverReceiveTime));
+				NavigableMap c = ca==null ? stampAcceptedIncoming(cb) : (cb==null ? ca : mergeMaps(ca,cb));
 				if(c!=null) pu.put(k,c);
 			}
 			if(!pu.isEmpty()) out.put("pu",Collections.unmodifiableNavigableMap(pu));

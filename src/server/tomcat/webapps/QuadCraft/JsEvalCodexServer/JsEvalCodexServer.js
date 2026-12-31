@@ -191,14 +191,15 @@ localhost:8080 page with codexLive=1. The fixed bindingId/browserId implements
 	first document at the JSP. documentId still prevents queued work for an older
 	document from being delivered to the replacement.
 	)))*/
+	const codexLive=new URLSearchParams(location.search).get("codexLive");
 	const isLocalLiveTab=()=>typeof window!=="undefined" && window.top===window &&
 		location.origin==="http://localhost:8080" &&
-		new URLSearchParams(location.search).get("codexLive")==="1";
+		codexLive!==null && codexLive!=="";
 	const start=config=>{
 		if(config===undefined){
 			if(isEnabled() || !isLocalLiveTab())return status();
 			config={jspUrl:"/QuadCraft/JsEvalCodexServer/JsEvalCodexServer.jsp",
-				binding:{codexLiveEnabled:true,bindingId:"codexLive",browserId:"codexLive"}};
+				binding:{codexLiveEnabled:true,bindingId:"codexLive:"+codexLive,browserId:codexLive}};
 		}
 		if(!config||typeof config!=="object")fail("start(config) requires an object");
 		if(state)stop("restarted");

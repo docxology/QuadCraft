@@ -1,120 +1,223 @@
-//Var*.js, opensource/Apache2 (versions before Bellsack256/2025-8-3 are MIT) by Ben F Rayfield.
-//copied 2026-8-26 from the "Var*.js" script tag in https://github.com/benrayfield/jsutils/blob/master/src/bellsack/Bellsack0575.10.sharded.lamglLoopBodyB.worksWithGraphicsAndPhysics320BallsIn10PhysicsShardsAnd85GraphicsShardsAt60FPS.html
-//Modified since that copy as Var.j is being added; see Var.touch, VarVM.bestTieBreakerByJElseT, testVarJ, etc.
+//Var.js, opensource/Apache2 by Ben F Rayfield.
+//This version of Var.js was copied from a script tag in Bellsack0706*.html 2026-12-14.
+//Depends: Var_depend_Unicode Var_depend_Hash
+//Versions before Bellsack256/2025-8-3 were MIT.
+/*CommentByCodex2026-12-10[ CURRENT CONTRACT; supersedes the historical notes below.
+Each Var owns its name, children, caches, listeners and undo record. Its k is an
+Edjoint containing the scalar physics fields. Named members share that ONE k;
+an unjoined Var has a private k with ej='_n'. k.es means Edjoint Set: only Vars.
+VarVM.edjoint(name) resolves a named k. No batch synchronization remains.
 
+Read vr.p/vr.v directly. Write vr.pp/vr.vv or setNow(p,v): they update k.pp/k.vv
+and every member's fast p/v mirrors immediately. Other scalar accessors forward
+to k and mark it dirty. Old vv time speed is now ts; VarVM.defaultTS is 1.
+Getters on the hot p/v reads were deliberately avoided; the mirrors are an
+optimization, not independent state. nextState checks for bypassed writes.
+
+The dirty/temp lists contain k objects. Each advances once using its own fields,
+then member listeners run up their ancestor chains with the shared empty map.
+The nextState path neither snapshots undo nor allocates per-update containers.
+Joining merges p/v by mass and adds masses; am is now shared inverse total mass.
+Undo snapshots exist only for topology edits. A split copies merged settings;
+the editor may instead restore the saved pre-join settings from vr.undo.k.
+
+mc and pt are advisory data only; no core cap or pointer normalization is imposed.
+There is no _retired flag, obs field, or per-Var poten. Deletion uses pu='var_deleted'.
+ptr is getter-only and lazy: q paths use qcache, absolute paths use cache.
+setQ clears registered qcache objects; path() uses cache.path, nath() uses qcache.
+Save files omit defaults and keep the established p/v spellings. Loads accept old
+vv as ts; they restore named membership without adding saved masses a second time.
+Varjs remains independent of Vagjs and application-specific geometry/physics.
+]*/
 /*
-This overview comment was written by GPT-5.6-sol-ultra on 2026-8-26.
+Var.js is a standalone open-source library for a mutable tree of scalar Vars
+used for application state, simulation, editing, persistence and synchronization.
+It keeps the compact long-lived global API of Var, VarVM, Varset, lowercase v
+and lowercase q. It does not put the library in a Varjs namespace and does not
+load JsUtils or Vagjs. It is an independent library: applications depend on
+Var.js, rather than Var.js being defined by any one application.
 
-Var.js / Varjs overview
+QuadCraft and Bellsack use Var.js. Blob Monsters Game used an older version of
+this library. The design traces farther back to Ben F Rayfield's Dagball work,
+including Dagball.Ed, dagball.Circ, and Dagball's Edjoint system; Var.js evolved
+those ideas into a general scalar-Var tree library shared by multiple programs.
 
-Varjs represents mutable application, simulation, and game state as one tree of
-Var objects. The global v is the root Var. An embedding application can set q
-and VarVM.rootQ as a convenient reference to its current room or other subtree.
-Every Var has one parent in .up, zero or more named children in .pu, a .name,
-and a stable path such as v.SomeGame.SomeRoom.SomeObject.X.
+LOAD ORDER AND GLOBALS
+Load Hash.js and Unicode.js before Var.js. Their only globals are Hash and
+Unicode. Var.js uses Hash.sha256 for its existing content hashes and
+Unicode.stringToBytes/bytesToString for UTF-8. The dvBase64 alphabet, its
+padding behavior, the 42-character SHA252 hash suffix, and the existing
+Prefix$ conventions stay in Var.js. Hash's separate Base58 API is used for
+new Edjoint names; it does not change existing Var content identities.
 
-Each exact Var is primarily a scalar state location. Var.p is its position,
-value, weight, or existence value depending on how that path is used. Var.v is
-its velocity. A Var can also contain physics parameters, bounds, caches,
-pointers, an object in .ob, content in .big, and other fields. Children are
-separate Vars, not fields covered by their parent's p, v, t, or j.
+The root is lowercase v. Lowercase q selects the current subtree and defaults
+to v. Both are ordinary globals stored directly as window.v and window.q.
+VarVM.setQ(vr) is the supported way to change q when pointer caches may exist;
+it assigns window.q directly and returns vr. Changing q through setQ invalidates
+only registered q-relative ptr caches,
+removes their old reverse-pointer entries, and resolves each pointer lazily
+when next read. The mutable Sets VarVM.allVarThatHaveQPtr and
+VarVM.allVarThatHaveVPtr contain pointer-holding Vars, indexed by the root of
+their name. Old root aliases normalize into these same two Sets. setQ scans
+only the Q Set; invalidated Q holders remain registered until retired or their
+pointer is explicitly cleared. Absolute v pointers stay cached. nath() caches
+refresh lazily as well; switching q never scans the whole tree.
+CommentByCodex2026-12-10[ The pointer-list paragraph above is superseded.
+q-dependent nath and q-path ptr now live in vr.qcache; setQ clears those via
+VarVM.varsWithQcache. Absolute v ptr stays in vr.cache. ]
+Var, VarVM, Varset and the old
+general helpers remain globals. Old V, Q, NS and ns path-root spellings load as
+v or q; they are not additional exported root globals. A child called V or Q
+inside a path is still that child. There is no cur/prefix-depth experiment.
 
-The Var prototype is backed by a Proxy. Accessing a valid child name can create
-that child on demand. Uppercase names, recognized literal names, hash names,
-and Var paths have special rules. Lowercase names are normally built-in fields
-or methods. Any new built-in field must be declared in the Var constructor and
-on Var.prototype before the Proxy is installed, or an access may be mistaken
-for a child lookup or rejected by the Proxy.
+THE TREE AND SCALAR STATE
+Each Var has one parent in up, named children in pu, a name, and stable path()
+and nath() spellings. nath() abbreviates the current q subtree. The prototype
+Proxy creates valid child names on first access and the created child then
+becomes an ordinary own property. The child map has no inherited keys.
+Existing built-in fields and methods live on the instance or Var.prototype,
+so normal scalar reads and event updates do not go through child creation.
 
-Var names can identify ordinary tree nodes or content-addressed data. If .big
-exists, .name is always derived from its content and prefix. Prefixes can
-describe strings, JSON, code, pointers, literals, objects, tensors, or other
-kinds of content. The hash and path functions make references stable while
-allowing large content to be stored only where needed.
+p is the scalar's position, value, pointer weight or existence amount; v is
+its velocity. pr and ps describe its persistent spring target and strength.
+cv is base velocity damping. vv is the per-Var time speed, normally in range
+0..1, applied to dt at the start of nextState(dt): 1 runs at normal time speed,
+values between 0 and 1 run proportionally slower, and 0 does not advance in
+time. Applications can lower vv for Vars farther away until distant Vars stop
+moving. VarVM.defaultVV is the single default and is 1 for now. am is
+acceleration multiplier (inverse mass), ep is the perturbation used for numerical
+gradients, and gp scales direct position correction by the gradient. Temporary
+integration inputs include gr, dp, dv, kv, mn, mx and poten. nextState(dt)
+immediately scales its local dt by vv before doing any integration. ob and cache remain runtime
+application data. A dotted-path child name can maintain the baseline ptr
+reference to its target Var. No jo/sj/pj cross-tree link system is added.
 
-Var.t and Var.j are different version systems. Var.t is a timestamp produced
-by TimeId or supplied by a caller. Var.j is a nondecreasing logical Jump value
-for competing versions of one exact Var's p and v. Var.j is intentionally
-jumpy and does not increase proportionally to time. A synchronization mode can
-choose highest t or highest j as its p/v winner rule, but must not mix those
-winner rules for one merge. Both fields may exist at the same time.
+PRIMARY STATE AND SAVE/LOAD
+j is the logical version of one exact Var; t is its timestamp. A parent's j
+does not version its children. touch() increments j and updates t, a numeric
+touch argument retains the old timestamp-only behavior, and the options form
+can choose addJ and t independently. tp/tv detect direct p/v changes.
+copyLocalFrom, toMap/toJson and loadMap/loadJson retain the baseline j support.
 
-Var.j values are comparable between versions of the same exact Var. A parent's
-j does not version its children, and sibling j values have independent
-histories. Equal j values with different p/v require an explicit protocol rule.
-VarVM.bestTieBreakerByJElseT can experimentally make Var.best use sibling j
-values to break equal-p ties, but that comparison might not be meaningful.
+keepHighestJ and keepNewest choose different winner rules. Higher j wins
+without replacing local t. Equal j requires the existing explicit tie option;
+mapWinsEqualJIfLocalClean only accepts an equal-j map when local p/v still
+match tp/tv. Children are merged independently. A sparse load changes only
+the optional fields it actually carries; new saves include ej, ea, mc and pt
+even at their defaults so those fields can explicitly be reset remotely.
+Old epsilon and accelMul fields load as ep and am; canonical fields take
+precedence when both exist, including canonical zero values.
 
-Callers often modify .p or .v directly. Var.tp and Var.tv remember their values
-at the last touch so touchIfTpv can detect a direct change. touch() normally
-adds 1 to j and sets t to TimeId. touch(number) preserves the older API by
-setting only t. An options map can independently contain addJ andOr t.
-touchRecur applies a touch to every exact Var in a subtree, while
-touchIfTpvRecursive touches only Vars whose p or v changed.
+NAME SYNTAX
+nameSyntax(name) looks only at the first underscore and first dollar sign.
+Dollar first means the baseline Type$stuff syntax. Underscore first means
+the optional Name_type_STUFF, Name_type or _type spelling. With no dollar,
+an underscore still chooses that spelling; with neither delimiter the name
+is plain. These are lexical rules, not a Vag dependency. Var.js does not
+resolve Vag objects or parse the application's numerical payload strings.
+The application's change from _3p14159_n5p3e10 to $3p14159$n5p3e10 therefore
+does not require a numerical parser here.
 
-Var.nextState(dt) is the central scalar physics integrator and is especially
-important for sparse gradients. A Var.p can be viewed as one coordinate of a
-very high-dimensional state vector. Game or rule code can compute forces,
-differential changes, constraints, or loss gradients for only the small subset
-of dimensions involved in current interactions. It writes temporary inputs
-such as .gr, .dp, .dv, .kv, .mn, and .mx on those affected Vars and calls
-makeDirty(). It does not need to scan or integrate every Var in the tree.
+STRUCTURAL FIELDS
+mc means maxChilds. It is a nonnegative integer controlling direct tracked
+children. Its default is 3e7. A large value such as 1e7 means "support at
+least this many children", not an exact cap that Var.js promises to enforce;
+positive values below 1e7 are exact limits. mc==0 means no children are allowed
+recursively: descendants are logically default/absent while this Var's own local
+state can still exist. Loading and serialization obey the closed subtree, and
+new child materialization under mc==0 throws. Because mc is an ordinary field,
+code that changes an already-populated Var to mc==0 can call enforceStructure()
+to immediately discard the existing descendants.
 
-After all contributions for a physics batch have been accumulated,
-Var.nextState(dt) commits them to p and v. A spring adds
-(p-pr)*ps to gr. Position advances approximately as:
+pt is an ordinary Boolean field, default false. It marks a stochasticVector
+pointer container such as P$varname: its direct-child p values are pointer
+weights that sum to 1. Normally one pointer value has p==1 and the others have
+p==0, though fractional mixtures are valid stochastic vectors. When pt is true,
+enforceStructure() normalizes positive direct-child p weights to sum to one,
+clamps negative weights to zero, and leaves an all-zero pointer unselected.
+The field itself has no hidden setter/getter and does not reinterpret old
+P$/O$/L$ prefixes merely from the name.
 
-	p += dt*(v + dp - gp*gr)
+EDJOINT STORAGE AND IDENTITY
+ej and ea are primary state. ej is always a string, default '_n'. A named
+scalar Edjoint is something like Dog_x, Dog_y, Dog_z or Cat_l. Lowercase
+suffixes distinguish the coordinate and lone types. ei() derives 0,1,2,3,4
+for _n,_x,_y,_z,_l. Dog_xyz is only a name for a spatial group; it is never
+a scalar Edjoint key. No EdJoint, EdjointKey, Eh or Hand class is needed.
 
-and velocity advances approximately as:
+ea is the elbow angle in radians, wrapped into [0,2*pi). Within one ring,
+the x/y/z members having the same named group share their angle; lone and
+unjoined Vars keep their own angles. Use ea assignment or setEa so this
+bookkeeping remains consistent. ringVar() has an application-overridable
+owner rule; its default recognizes an existing X/Y/Z/R ring owner and
+otherwise uses the parent. It never creates coordinate children to classify.
 
-	v = (v + dt*accelMul*(dv-gr))*exp(-dt*kv)
+es is a mutable JavaScript Set, not a Varset. Named members share the Set
+stored in VarVM.es[ej]. The x/y/z Sets are distinct. ee is an individual
+[x,y,z] array; eh is shared by the x/y/z Sets in one spatial group, through
+VarVM.eh[ej]. A lone joint has its own shared hand array. An unjoined Var
+has private lazy caches and no VarVM.es._n or VarVM.eh._n entry. ejSize()
+returns zero for _n even when its private singleton es has been observed.
 
-Position is clamped to mn and mx. This separates sparse gradient/force
-calculation from the state-changing integration step, so many rules can add
-contributions before p and v move. Calling nextState(0) clears temporary
-inputs without moving p or v, which is useful while evaluating gradients of
-possible states that have not been chosen.
+es, ee, eh and ei are derived runtime information, never save/network fields.
+Their arrays and Sets are allocated lazily. Applications compute the elbow
+and hand coordinates and may apply their own ring geometry. Var.js does not
+duplicate wave.X/Y/Z/R.p in a ring array or make cached coordinates primary.
+The wave/existence scalar can join an Edjoint just like another scalar Var.
 
-After integration, nextState resets temporary per-cycle fields including dp,
-dv, gr, poten, mn, and mx, and restores kv from its persistent base values.
-Persistent inputs such as pr, ps, cv, and vv remain. Code that modifies a
-temporary physics field must call makeDirty() so that the Var is scheduled.
+Assign ej or call setEj to change membership. It removes old membership,
+reuses the named Set/hand array and cleans empty registry entries. join takes
+a Var or an Edjoint name; incompatible named suffixes throw. An unjoined Var
+can adopt a named target's type. Two unjoined Vars default to a lone joint;
+an explicit type can be supplied when constructing their new name.
 
-makeDirty() idempotently places a Var in VarVM's sparse dirty linked list.
-VarVM.nextState(dt) and the evolving VarVM.next(dt) scheduler process only
-queued Vars, batch state changes, and notify listeners after integration.
-Moving Vars can queue themselves for the next cycle. This sparse scheduling is
-intended to support very large Var trees where only a small changing or nearby
-subset participates in a particular physics cycle or gradient calculation.
+chooseEjName hashes the JSON list of the two sorted nath() strings, takes the
+last 16 characters of the Base58 SHA256 digest, prefixes Ej, and adds _x/_y/_z
+or _l. The resulting scalar key is 20 characters. The key persists after the
+initial members move or leave; membership never depends on coordinates.
 
-toMap/toJson serialize selected parts of the tree, and loadMap/loadJson restore
-or merge maps recursively. Queries can filter a sparse subtree, and map formats
-can use nested .pu or flat child fields. Old maps may omit fields that did not
-exist when they were written, so compatibility defaults need to be deliberate.
+setNow(p,optionalV) changes this Var immediately. ejSetNow changes every
+member of this scalar Edjoint. Omitting the velocity preserves it. Selecting
+and dragging Varsets, the first-two-thirds disconnect gesture, spatial XYZ
+hand dragging and lone-value dragging are application interaction rules
+which call these core operations.
 
-As of 2026-8-26, Var.j integration is still in progress. touch and its tests
-know about j, but toMap, loadMap, copyLocalFrom, and network merge code do not
-yet fully preserve and compare j with p/v. Do not treat the highest-j protocol
-as complete until those paths and their round-trip/winner tests are upgraded.
+SPARSE TWO-PASS PHYSICS AND EVENTS
+VarVM.nextState(dt) first calls syncAllDirtyEdjoints(), without dt, then calls
+doAllDirtyNextStates(dt). The first pass finds only Edjoints touched by the
+dirty queue, expands the batch to all their members, mass-averages p/v and
+broadcasts the sum of their gr values once. ejWeight() caps mass at 1e6, so
+am==0 has strong but finite influence on shared p/v. Repeating the
+sync before integration does not multiply an already-broadcast gradient.
 
-Var.best selects the child with highest p. Equal-p children are tie-broken by
-t by default, or experimentally by j when VarVM.bestTieBreakerByJElseT is true.
-That child-selection operation is different from choosing between two versions
-of the same exact Var.
+The second pass calls each member's nextState(dt) exactly once. A joint with
+three members receives three separate scalar updates of dt, never one update
+of dt*3. The scalar integrator keeps its baseline formulas and local spring:
+gr += (p-pr)*ps; p += dt*(v+dp-gp*gr); v =
+(v+dt*am*(dv-gr))*exp(-dt*kv), with temporary position bounds applied.
+This synchronizes p/v before integration and shares the gradient. Different
+member masses, springs, bounds or other integrator settings can still produce
+different p/v after their individual updates; no extra rigid solve is implied.
 
-testVarjs() is the manual general self-test suite. testVarJ() tests touch
-parameter handling, exact-Var independence, recursion, change polling, and
-both Var.best tie-breaker modes. These unit tests do not replace browser/server
-integration tests for serialization, sparse transport, conflict resolution,
-or convergence among concurrent writers.
+nextState(0) clears temporary inputs without advancing p/v. VarVM.defaultVV
+is 1 for now and is the default time speed for newly created/reset Vars. The
+default VarVM.velocitySleepThreshold is 1e-6; positive-dt updates zero a velocity
+whose magnitude is below that threshold. Set it to zero to disable sleeping.
+After a batch, moving/displaced Vars remain queued and listener writes are
+retained for the next batch. Fire listeners only after the current batch's
+state changes, passing the baseline arguments (Var,Var,EmptySimpleMap).
 
-Varjs is experimental and evolving. Preserve exact-Var state associations,
-tree/path invariants, backward compatibility, sparse-gradient batching, and
-deterministic conflict rules when extending it.
+The event path reuses linked-list links and epoch bookkeeping. It creates
+no per-event object and performs no whole-tree scan. Ordinary _n updates do
+not materialize es/ee/eh. Joining, explicit cache observation, loading and
+structural edits can allocate; repeated scalar updates reuse their storage.
+Physics code that modifies p/v or temporary fields directly must makeDirty;
+immediate setters and membership setters do that bookkeeping themselves.
+Applications such as Bellsack apply their impulses before VarVM.nextState.
 */
 
-console.error('TODO O1_ O2_ O3_ O4_ (objects)... P_ Ps_ (Ptrs) L_ Ls_ (Lits) by ORing, to compute Var.po as true or false');
+
+if(typeof Hash==='undefined'||typeof Unicode==='undefined')throw new Error('Load Hash.js and Unicode.js before Var.js');
 if(window.v !== undefined) throw new Error('Theres already a v global var, which is the root like v.Bellsack.Room5.Hello.World');
 if(window.q !== undefined) throw new Error('Theres already a q global var, like q.Hello.World might mean v.Bellsack.Room5.Hello.World');
 
@@ -138,6 +241,62 @@ if(window.q !== undefined) throw new Error('Theres already a q global var, like 
 //position and velocity) and generate whatever pic you want based on that. The params will automatically
 //change so the pics come to life.
 //
+const VarVM = {}; //put things shared by all Var's here.
+VarVM.maxEjWeight = 1e6;
+VarVM.defaultTS = 1; //Time scale: 0 frozen, 1 normal integration speed.
+
+//CommentByCodex2026-12-10[ An unjoined Var owns k; joined Vars share one scalar state. ]
+const Edjoint = function(vr=null,ej='_n'){
+	this.ej=ej;this.es=vr?new Set([vr]):new Set();this.ea=0;this.ee=[0,0,0];this.eh=[0,0,0];
+	this.pp=0;this.vv=0;this.am=1;this.ts=VarVM.defaultTS;
+	this.j=0;this.t=0;this.tp=1;this.tv=1;this.e=0;
+	this.pr=0;this.ps=0;this.cv=0;this.kv=0;this.gp=DefaultGp;this.ep=DefaultEpsilon;
+	this.dp=0;this.dv=0;this.gr=0;this.prevGr=0;this.mn=-Infinity;this.mx=Infinity;
+	this.prevP=0;this.dirtNext=undefined;this.tempNext=undefined;
+};
+const varKNumberFields=['pp','vv','am','ts','j','t','tp','tv','e','pr','ps','cv','kv',
+	'gp','ep','dp','dv','gr','prevGr','mn','mx','prevP','ea'];
+Edjoint.prototype.copyFor= function(vr){
+	const copy=new Edjoint(vr);
+	for(const field of varKNumberFields)copy[field]=this[field];
+	copy.ee=[...this.ee];copy.eh=[...this.eh];
+	return copy;
+};
+Edjoint.prototype.snapshot=function(){
+	const data={ej:this.ej,ee:[...this.ee],eh:[...this.eh]};
+	for(const field of varKNumberFields)data[field]=this[field];
+	return data;
+};
+Edjoint.prototype.setNow=function(p,v=this.vv){
+	const changed=!Object.is(this.pp,p)||!Object.is(this.vv,v);
+	
+	this.pp=p;this.vv=v;
+	for(const vr of this.es){vr.p=p;vr.v=v;}
+	return changed;
+};
+Edjoint.prototype.isDirtyByContent=function(){
+	return this.vv||this.dp||this.dv||this.gr||(this.kv!=this.cv)||
+		(this.mn!=-Infinity)||(this.mx!=Infinity)||(this.ps&&this.pp!=this.pr);
+};
+Edjoint.prototype.nextState=function(dt){
+	for(const vr of this.es)if(!Object.is(vr.p,this.pp)||!Object.is(vr.v,this.vv))
+		throw new Error('Edjoint p/v mirror differs from k at '+vr.path()+' (yeah thats the .p vs .pp thing. when u write .pp it writes .p. This error is there to find the caller library making an error of writing .p directly. go check if u did)');
+	dt*=this.ts;
+	if(this.pp!=this.pp){this.setNow((Math.random()-.5)*30,0);}
+	if(dt){
+		if(this.ps)this.gr+=(this.pp-this.pr)*this.ps;
+		let p=this.pp+dt*(this.vv+this.dp-this.gp*this.gr);
+		if(this.mn<=this.mx)p=Math.max(this.mn,Math.min(p,this.mx));
+		let v=(this.vv+dt*this.am*(this.dv-this.gr))*Math.exp(-dt*this.kv);
+		if(Math.abs(v)<VarVM.velocitySleepThreshold)v=0;
+		this.setNow(p,v);
+	}
+	this.kv=this.cv;
+	this.dp=this.dv=0;
+	this.prevGr=this.gr;this.gr=0;
+	this.mn=-Infinity;this.mx=Infinity;
+};
+
 const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){ //TODO remove optionalGob, those should go in a Map or something, not Var. Its not using that in Bellsack but did use it in Blob Monsters Game.
 	/*TODO[[[explained in https://chatgpt.com/g/g-p-67e3e1532ca08191983aad7a25c9c520-bellsack/c/691b4fcb-b89c-8327-85b6-ee2d9b5cd5ab 2025-11-17
 	1 . Prefix vocabulary
@@ -152,7 +311,7 @@ const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){
 	]]]*/
 	//someVar.po (p object) is true if someVar.p!=0 means the object defined by someVar exists,
 	//which normally includes someVar.X.p someVar.Y.p somevar.Z.p maybe someVar.ManaRefillRate.p etc.
-	this.po = Math.random()<.5; //FIXME
+	this.po = Math.random()<.5; //Object/existence cache flag from older Var behavior; retained for compatibility.
 
 	//FIXME remove optionalGob or set ob to it. BUT for security we should generate .ob from this.big||this.name.
 
@@ -180,7 +339,7 @@ const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){
 	//
 	//If this.name is a hash id (or might be prefixed with something? todo), then its the hash of this.big which is probably a string of json (see Dagverse json norming, in dagball, TODO).
 	//This must be verifiable. Dont just make up a name and make up a big that cant prove that its name is the hash of that.
-	this.big = optionalBig || null; //can be a string or a list of strings to join by '\n' as lines.
+	this.big = optionalBig === undefined ? null : optionalBig; //Optional large immutable-ish name payload, string or list of lines, from which hashed names can be derived.
 	
 	//TODO? this.ch = [] child vars list (gob.vars if this is gob.influence), if this is a .influence var
 	//that is 1 for this thing exists and 0 for does not exist.
@@ -188,9 +347,11 @@ const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){
 	//TODO? this.ns = string namespace, like game.ns.
 	//TODO? this.pk = primaryKey of this Var. or should that be per scalar instead of per Var?
 	//should pk depend on namespace? be concat to that? or what? pk certainly should not depend on t/time.
-	this.name = optionalName || 'v'+(++generatedNameCounter);
-	this.cache = {}; //holds constY and constX if this wraps a tile (Blob Monsters Game, not used in Bellsack as of 2025-11-13 but leave the cache field here anyways for general use. So far its been used as {} of string to number).
-	this.ptr = null; //If this.name is a Var path, points to that Var. Own field so the Proxy never treats ptr as a child Var.
+	this.name = optionalName || 'v'+(++generatedNameCounter); //This Var's local child name within its parent.
+	this.cache = {}; //Application/runtime derived-value cache; not primary scalar state.
+	this.qcache = null; //CommentByCodex2026-12-10[ Only cache values tied to the current q here. ]
+	this.k = new Edjoint(this); //Shared scalar state; p/v below are fast read mirrors.
+	this.undo = {}; //A topology edit may save its prior k settings here.
 	/*too specific to one game (Blob Monsters Game). Var*.js is supposed to be more general.
 	if(this.name.startsWith('tile')){
 		if(isTileString(this.name)){
@@ -210,13 +371,13 @@ const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){
 
 	/*Should Var also have a namespace (game.ns) so can make up new vectors without affecting the current game? ... TODO something like this?... /namespaceABC/game/distToPoten0 /namespaceABC/game/distToPoten1023 /namespaceABC/monster567sHashId/centerY /namespaceABC/monster567sHashId/centerX /namespaceABC/monster567sHashId/heightToWidthRatio, and each of those refers to a Var. That could be its primaryKey. /namespaceABC/monster567sHashId would also be a Var and is the .influence of that gob, and thatGob.vars would be its childs including /namespaceABC/monster567sHashId/heightToWidthRatio which is a Var.
 	*/
-	this.up = optionalParentVar || null;
+	this.up = optionalParentVar || null; //Parent Var in the unique Var tree; null only for root v.
 	if(!this.up && this.name != 'V' && this.name != 'v'/*FIXME V vs v*/){ //FIXME remove this. The V global var is root of all Vars, but someone might rename it something else, who knows. This is a test to find those not in the tree at all 2024-11-21.
 		throw new Error('Var not in the tree: '+this.path());
 	}
 	//path height. V is height 0. V.testnet aka namespace is height 1. and so on.
 	//Gobs normally go at height 2. Gob fields height 3.
-	this.h = this.up ? this.up.h+1 : 0;
+	this.h = this.up ? this.up.h+1 : 0; //Tree height/depth from root v, whose h is 0.
 	
 	/*if(this.name=='Y' && this.h==2){
 		throw new Error('Var named '+this.name+' as child in namespace. should be 1 deeper.');
@@ -225,7 +386,9 @@ const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){
 	//pu is opposite of up aka down.
 	//TODO make a {} whose Object.getPrototypeOf is custom built so any field that doesnt exist automatically creates
 	//a Var instance as that child with that name and this Var as its parent and its .p of 0 and .v of 0 and other defaults.
-	this.pu = {}; //mape of childVar.name to childVar.//this.down = {}; //mape of childVar.name to childVar.
+	this.pu = Object.create(null); //Map of direct child name -> child Var; opposite direction of up, with no inherited keys.
+	this.mc = 3e7; //maxChilds. 0 means no descendants recursively; values >=1e7 mean support at least that many, not an exact enforced cap.
+	this.pt = false; //True for a stochasticVector pointer container such as P$varname; child p weights sum to 1, normally one 1 and the others 0.
 	
 	//2025-9-4+ going to use this as similar to someVar.ob=eval(someVar.big.join('\n'))
 	//but u gotta take off the Js$ prefix to eval js like that, and theres also Glsl$ and Sak$ where
@@ -238,7 +401,7 @@ const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){
 	//can put same fields in Var as long as they're deriveable by Var.p Var.v Var.name Var.big etc.
 	//The root (V) Var, and a namespace Var (like V/blobMonstersGameDefaultNamespace), dont have a Gob.
 	//Its 1 layer deeper (theGobVar itself instead of gob.instance), and inside that is gob.vars.
-	this.ob = null; //Gob or Game instance, whose parent Var is the same such as V.testnet: this.gob = optionalGob || null;
+	this.ob = null; //Optional application runtime object represented/wrapped by this Var; not primary network state.
 	
 	//when first used, becomes a Map (not {}) whose keys are objects such as Lamgl.Tensor and values are Var's,
 	//as an optimization to be like this.pu for childs. Its childs whose .big would be the string contents of the object,
@@ -251,11 +414,10 @@ const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){
 	//Ptr$ means its childs are used as a stochasticVector (sums to 1 if the Ptr exists) of its possible values,
 	//and in that case Ptr$AIWeightsVar is the name of the var and the tensor is its value.
 	//You might also put json here using Json${...} (then the object would be the js {} form, or G$somestring etc.
-	this.obs = null;
 	
-	this.p = 0; //position
-	this.v = 0; //velocity
-	this.j = 0; //nondecreasing jump/version number for choosing between conflicting p/v states
+	this.p = 0; //Primary scalar position/value/existence amount/pointer weight.
+	this.v = 0; //Primary scalar velocity, integrated by nextState(dt).
+	this.j = 0; //Nondecreasing logical jump/version number for resolving conflicting versions of this exact Var.
 	
 	//2026-6-6: ok. lets boot in var constructor as t=0, but from loadMap use ||1.
 	//The rule will be, in json/map the default t is 1, and in Var it boots at t=0.
@@ -263,28 +425,27 @@ const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){
 	//especially if its older data before those fields were added in the code.
 	//And when t<=0, all fields are their defaults (p=0 v=0 pr=0 ps=0 cv=0 accelMul=1 (might rename
 	//accelMul to am? or 1/accelMul rename to ma or m meaning mass?) mn=-Infinity mx=Infinity etc).
-	this.t = 0; //2025-1-9 starting to use it experimentally... not used as of 2025-2-20 even though some code copies it, maybe later? TODO actual current time //TODO? this.t = utc time as float64 so has at least microsecond precision for 100+ more years.
+	this.t = 0; //Timestamp/version time associated with this exact Var; constructor starts at 0 while old maps may default differently.
 	
 	//.p and .v are often set directly. tp and tv let touchIfTpv poll for those changes.
-	this.tp = this.p+1; //value of this.p at the last touch. not copied to/from tomcat
-	this.tv = this.v+1; //value of this.v at the last touch. not copied to/from tomcat
+	this.tp = this.p+1; //p value at last touch; initialized unequal so first direct p change can be detected. Runtime-only.
+	this.tv = this.v+1; //v value at last touch; initialized unequal so first direct v change can be detected. Runtime-only.
 	
-	this.kv = 0; //velocity continuous decay per second, using this.v *= Math.exp(-dt*this.kv)
-	this.dp = 0; //diffeq, extra change of p per second See pinballBumper in dagball.
-	this.dv = 0; //diffeq, extra change of v per second. See pinballBumper in dagball.
+	this.kv = 0; //Temporary/current velocity-decay coefficient used during integration; reset from persistent cv after a step.
+	this.dp = 0; //Temporary differential-equation contribution directly added to position rate for the current step.
+	this.dv = 0; //Temporary differential-equation contribution added to velocity rate/acceleration for the current step.
 	//dv is this i think, dont need da: this.da = 0; //da accel. dv velocity. dp position. so dv += da*dt; then dp += dv*dt; so we dont need dt param to accelerate by game.gravY.p.
-	this.gr = 0; //same as (negative) .dv but duplicates it cuz this stores gradient separately, and .dv can be set by gob.brain(...vars).
-	this.prevGr = this.gr; //for debug/logging. Has no effect on physics. Its just that .gr gets erased often.
-	this.mn = -Infinity; //for truncating this.p to Math.max(this.mn, Math.min(this.p, this.mx)). mn is min. mx is max.
-	this.mx = Infinity; //for truncating this.p
+	this.gr = 0; //Temporary loss/potential gradient; Edjoint synchronization sums this across members before integration.
+	this.prevGr = this.gr; //Previous gr retained for debugging/inspection; does not itself affect physics.
+	this.mn = -Infinity; //Temporary lower bound applied to p during the current integration batch.
+	this.mx = Infinity; //Temporary upper bound applied to p during the current integration batch.
 	//you only need to add to poten in 1 Var but could do it in all of them. will just get summed.
 	//This is extra poten, not including game.poten. Normally you just add to the first var's poten, if you do it at all.
 	//You can put things here like spring forces or up to NP-complete and fourier math etc, anything by least-squares etc.
-	this.poten = 0;
-	this.prevP = 0; //stores the prev value of this.p while an epsilon is added to this.p during a gradient calculation, then restore it
-	this.epsilon = DefaultEpsilon; //FIXME, replacement for indexToEpsilon
-	//console.log('TODO rename Var.accelMul to Var.am, and rename Var.mass() to Var.ma() which returns 1/this.accelMul. am can be 0 or positive. It never divides by 0 in physics, only multiplies by am. 0 means infinite mass aka doesnt move. I prefer to store it as am (not ma) cuz am is always finite, this.name='+this.name);
-	this.accelMul = 1; //FIXME, replacement for indexToAccelMul. mass may be 1/accelMul, experimental code may use mass. see Var.mass().
+	this.prevP = 0; //Saved p while pushEpsilon temporarily perturbs p for numerical-gradient measurement.
+	this.ep = DefaultEpsilon; //Persistent epsilon size used by pushEpsilon/popEpsilon numerical-gradient probing.
+	//console.log('TODO rename Var.am to Var.am, and rename Var.mass() to Var.ma() which returns 1/this.am. am can be 0 or positive. It never divides by 0 in physics, only multiplies by am. 0 means infinite mass aka doesnt move. I prefer to store it as am (not ma) cuz am is always finite, this.name='+this.name);
+	this.am = 1; //Acceleration multiplier, approximately inverse mass; 0 acts as infinite mass for acceleration terms.
 	//use this.brain instead: this.evaled = null; //eval of this.big || this.name, a js lambda whose params are all Var objects, those in this.influence.vars or gob.vars
 	
 	/* A tighter security copy of this.p, that may differ from this.p like by game.sparseUpdate() or game.tryEval(string) etc.
@@ -318,7 +479,7 @@ const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){
 	...
 	And im gonna need events to update things whenever .e changes, so .setE func instead of setting .e directly?
 	*/
-	this.e = 0;
+	this.e = 0; //Local evaluated/active amount used by older sparse/security/application paths; not the same as network p.
 	
 	//gp works. it makes the gobs voxels overlap eachother less and bounce better. keep it. now is 2025-1-16.
 	//gp: Like -dt*gr (gradient) usually goes into velocity, this part goes into position. p += -dt*gp.
@@ -331,7 +492,7 @@ const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){
 	//whose output is to recurse 15 cycles then take one node's output as potentialEnergy. Bent it like neural playdough. Havent tried this on it 2024-11-13.
 	//--https://x.com/benrayfield/status/1856780041985687963
 	//this.gp = 2.3; //TODO this.gp = 0;
-	this.gp = DefaultGp;
+	this.gp = DefaultGp; //Gradient-to-position correction multiplier used in p += dt*(v+dp-gp*gr).
 	if(this.up && this.up.pu[this.name]){
 		throw new Error('Duplicate Var, same name, same parent Var');
 	}
@@ -348,11 +509,8 @@ const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){
 			configurable: true
 		}); //direct own-property creation; must not reach VarProxy.set
 	}
-	this.ptr = VarVM.getOrCreateVarElseNullIfInvalidString(this.name);
-	if(this.ptr){
-		this.ptr.inPtrsAdd(this);
-	}
-	
+	//CommentByCodex2026-12-10[ ptr resolves on first read, never in construction. ]
+
 	/*doesnt work, need Proxy: this.get = function(fieldName){
 		console.log('fieldName='+fieldName);
 		return this[fieldName]!==undefined ? this[fieldName] : this.pU(fieldName); //creates fieldName
@@ -362,19 +520,17 @@ const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){
 	//and you should probably not have negative ps cuz it will repel this.p toward positive or
 	//negative infinity unless you have other physics forces preventing that).
 	//has no effect if ps==0. position taRget, like in dagball.Ed having a target ave and strength as a parabola
-	this.pr = 0;
+	this.pr = 0; //Persistent spring target/rest position for this scalar.
 	//spring strength. strength of p toward pr, as pr and ps define a parabola of poten
-	this.ps = 0;
+	this.ps = 0; //Persistent spring strength pulling p toward pr; 0 disables the spring.
 	
 	
-	this.cv = 0; //base kv. its cv+kv, not just kv, but kv is set by code dynamicly, and cv is set in the Var.
+	this.cv = 0; //Persistent base velocity-decay coefficient; kv is reset to cv after each integration step.
 	
-	//TODO? not timeSpeed cuz its supposed to be by velocityDecay cuz timeSpeed
-	//makes things not work right if time varies in speed from one side of the object vs the other side, in theory,
-	//"call it vv for timeVelocity, naming it similar to cv (base velocity decay) and kv (runtime velocity decay that starts at cv+vv)"
-	this.vv = 0;
-	
-	//this.cv+this.vv == (except roundoff) starting value of this.kv just after each physics cycle starts.
+	//Per-Var time speed, normally in range 0..1. nextState(dt) starts with dt*=this.vv.
+	//1 is normal time, values between 0 and 1 are slower, and 0 does not advance in time.
+	//Applications can lower vv for Vars farther away. VarVM.defaultVV is 1 for now.
+	this.ts = VarVM.defaultTS; //Time scale: 0 freezes integration, 1 is normal speed.
 	
 	
 	//Set of functions like (ancestorVar,selfVar,map)=>{...code...} called when .p or .v changed or sometimes called
@@ -385,7 +541,7 @@ const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){
 	//(of functions of 3 params: ancestorOrSelfVar, selfVar, map).
 	//Most Vars never get any listeners. fieldEditor (checkboxes, slidebars, wrapping Var)
 	//and sync across network will be main uses of this event system, but as of 2025-11-13-750pET the new event system isnt working yet.
-	this.listeners = null;
+	this.listeners = null; //Lazy Set of event listener functions; null avoids allocating a Set for Vars with no listeners.
 	
 	//For efficiency, the Var event system does not create heap objects
 	//such as listener({Var:theVar}). It just uses listener(ancestorOrTheVar,theVar,mapThatsNormallyEmpty).
@@ -397,23 +553,14 @@ const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){
 	//the Var will be in the dirty list and it happens in the main program loop lamglLoopBody
 	//once per cycle (TODO cuz 2025-11-13 its calling nextState only on specific Var's that it
 	//knows are game objects, not in this event system of 2 linked lists).
-	this.dirtNext = undefined; //not in the VarVM.dirtHead linked list
-	this.tempNext = undefined; //like dirtyNext but a second linked list at VarVM.tempHead.
+	this.dirtNext = undefined; //Intrusive next pointer for VarVM.dirtHead; undefined means not queued, null means list tail.
+	this.tempNext = undefined; //Intrusive next pointer for VarVM.tempHead during a two-pass update batch.
 	
-	//this is how u make wires, connect groups of Var's to eachother.
-	//TODO this will be maybe a string, that tells which EdJoint (like in dagball)
-	//this Var is joined to other Vars thru, that their .p and .v are held equal to other .p and .v,
-	//and physics forces (gr, poten, etc) are summed (not averaged) across edjoint.
-	//This can be reflected as a stochasticVector of Ptr$ej or maybe Ej$, Var childs,
-	//but this is where it snaps to a particular EdJoint object. By default each Var is its own EdJoint.
-	this.ej = null; //TODO this.ej = shared EdJoint of whichever set of Var have same ejX ejY ejZ (unless all 3 are 0), but "new EdJoint(this);" is crashing ont he first Var v (root Var) at boot. null ej means it is its own edjoint.
-	this.ejX = 0;
-	this.ejY = 0;
-	this.ejZ = 0;
+	//Only ej and ea are primary Edjoint state. Derived sets/coordinates are lazy.
+	//ej, ea, es, ee, and eh are in k so aliases see one shared value.
 	
 	//TODO change the prototype or Proxy (that is prototype of Var class) so we dont have to store these when null. 
-	this.path_ = null; //cache of this.path(), lazyEvaled
-	this.nath_ = null; //cache of this.nath(), lazyEvaled
+	//CommentByCodex2026-12-10[ nath belongs in qcache, not the absolute-path cache. ]
 
 	//TODO each individual Var should have local vs allowPublic (allowPublic not saying it will but that it might or that if someone else offers to do the bandwidth they can do so)
 	//So each Var needs local sharing policy.
@@ -428,9 +575,9 @@ const Var = function(optionalParentVar, optionalName, optionalBig, optionalGob){
 //chill out, stop moving around so much.
 Var.prototype.chill = function(){ //set position (.p;) to target spring position (.pr), if spring strength (.ps) is nonzero. Either way set .v velocity to 0.
 	if(this.ps){
-		this.p = this.pr;
+		this.pp = this.pr;
 	}
-	this.v = 0;
+	this.vv = 0;
 };
 
 //experimental 2025-12-21, to deal with that position accelerates by -accelMul*gradient(lossFunc,position),
@@ -438,7 +585,13 @@ Var.prototype.chill = function(){ //set position (.p;) to target spring position
 //or something like that, but in practice its still 2025-12-21 accel by -accelMul*gradient(lossFunc,position).
 //FIXME
 Var.prototype.mass = function(){
-	return 1/this.accelMul;
+	return 1/this.am;
+};
+
+//Edjoint weight: formerly 1.0 per Var (equal weighting); now mass, capped at 1e6.
+//The cap keeps am===0 (infinite mass) finite during a joint's p/v average.
+Var.prototype.ejWeight = function(){
+	return Math.min(this.mass(),VarVM.maxEjWeight);
 };
 
 //kinetic energy of this Var. Sum these to get kinetic energy of whole world state.
@@ -454,9 +607,41 @@ Var.prototype.opt = { //must be named opt instead of Opt cuz Opt would be a chil
 	//oneBitPerDimGradientVal: 1,
 };
 
-const VarVM = Var.prototype.vm = new function(){}; //put things shared by all Var's here.
-VarVM.rootV = null;
-VarVM.rootQ = null;
+Var.prototype.vm = VarVM;
+const nameSyntax = name=>{
+	const u=name.indexOf('_'),d=name.indexOf('$');
+	return u>=0&&(d<0||u<d)?'vag':d>=0?'legacy':'plain';
+};
+VarVM.nameSyntax = nameSyntax;
+VarVM.loadFieldAliases = Object.freeze({epsilon:'ep',accelMul:'am'});
+VarVM.loadGlobalAliases = Object.freeze({V:'v',Q:'q',NS:'q',ns:'q'});
+VarVM.normalizeLoadFields = map=>{
+	let out=map;
+	for(const old of Object.keys(VarVM.loadFieldAliases)){
+		if(!Object.hasOwn(map,old))continue;
+		if(out===map)out=Object.assign(Object.create(null),map);
+		const key=VarVM.loadFieldAliases[old];
+		if(!Object.hasOwn(map,key))out[key]=map[old];
+		delete out[old];
+	}
+	return out;
+};
+VarVM.normalizePath = value=>typeof value==='string'?
+	value.replace(/^(V|Q|NS|ns)(?=\.|\[|$)/,name=>VarVM.loadGlobalAliases[name]):value;
+
+VarVM.varsWithQcache = new Set();
+VarVM.isQPath = name=>name==='q'||name.startsWith('q.')||name.startsWith('q[');
+VarVM.setQ = vr=>{
+	if(!(vr instanceof Var))throw new TypeError('q must be a Var');
+	if(window.q===vr)return vr;
+	//CommentByCodex2026-12-10[ A new q invalidates nath and only q-relative ptrs. ]
+	for(const holder of VarVM.varsWithQcache){
+		if(holder.qcache?.ptr)holder.qcache.ptr.inPtrsDel(holder);
+		holder.qcache={};
+	}
+	window.q=vr;
+	return vr;
+};
 //Var.p is the main comparison in Var.best(); equal Var.p is tie-broken by Var.j if true, else Var.t.
 VarVM.bestTieBreakerByJElseT = false;
 VarVM.countCallsOfVarProxy = 0;
@@ -486,13 +671,247 @@ VarVM.dirtHead = null; //head of linkedlist of dirty/modified Var's that need th
 //like some kind of automata but by whatever game rules players create from inside the game using the level editor.
 VarVM.tempHead = null;
 
-//null or the Var at VarVM.dirtHead linked list head disconnected from the linked list.
+//CommentByCodex2026-12-10[ Named Edjoints have one canonical k; _n stays private. ]
+VarVM.edjoints = Object.create(null);
+VarVM.eh = Object.create(null);
+VarVM.ejTypes = 'nxyzl';
+VarVM.checkEj = ej=>{
+	if(typeof ej!='string' || !DotPathSegmentRegex.test(ej)){
+		throw new TypeError('Expected a single Var name part for Edjoint: '+ej);
+	}
+	return ej;
+};
+VarVM.edjoint=ej=>{
+	VarVM.checkEj(ej);
+	if(ej==='_n')throw new Error('_n is a private Edjoint, not a shared name');
+	return VarVM.edjoints[ej]||(VarVM.edjoints[ej]=new Edjoint(null,ej));
+};
+
+//The app can replace this classifier. Inspect existing children without creating any.
+VarVM.ringVar = vr=>{
+	const pu = vr.pu;
+	return pu.X && pu.Y && pu.Z && pu.R ? vr : (vr.up || vr);
+};
+Var.prototype.ringVar = function(){return VarVM.ringVar(this);};
+
+//CommentByCodex2026-12-10[ Register an existing member's hand, not phantom axis Vars. ]
+VarVM.ejHand = (ej,hand)=>{
+	if(ej=='_n')return null;
+	if(VarVM.eh[ej])return VarVM.eh[ej];
+	if(!hand)return null;
+	if(/_[xyz]$/.test(ej)){
+		const stem=ej.slice(0,-2);
+		hand=VarVM.eh[stem+'_x']||VarVM.eh[stem+'_y']||VarVM.eh[stem+'_z']||hand;
+	}
+	return VarVM.eh[ej]=hand;
+};
+
+VarVM.detachEdjoint = (vr,redistributeMass=true)=>{
+	const old=vr.k,ej=old.ej,members=old.es,count=members.size;
+	if(count>1){
+		members.delete(vr);
+		const own=old.copyFor(vr);
+		if(redistributeMass){
+			own.am=old.am*count;
+			old.am=old.am*count/(count-1);
+		}
+		vr.k=own;
+	}else old.ej='_n';
+	if(ej!='_n' && count==1){
+		delete VarVM.edjoints[ej];
+		if(!/_[xyz]$/.test(ej)){
+			delete VarVM.eh[ej];
+		}else{
+			const stem = ej.slice(0,-2);
+			if(!VarVM.edjoints[stem+'_x'] && !VarVM.edjoints[stem+'_y'] &&
+				!VarVM.edjoints[stem+'_z']){
+				for(const type of 'xyz')delete VarVM.eh[stem+'_'+type];
+			}
+		}
+	}
+	vr.k.ej='_n';
+	return members;
+};
+
+VarVM.forEachRingEj = (vr,func)=>{
+	const type = vr.ei();
+	if(type<1 || type>3){func(vr);return;}
+	const ring = vr.ringVar();
+	const stem = vr.ej.slice(0,-2);
+	const visit = other=>{
+		const ei = other.ei();
+		if(ei>=1 && ei<=3 && other.ej.slice(0,-2)==stem && other.ringVar()===ring)func(other);
+	};
+	visit(ring);
+	for(const name in ring.pu)visit(ring.pu[name]);
+};
+
+Var.prototype.setEj = function(ej,markChange=true,isLoad=false){
+	VarVM.checkEj(ej);
+	if(ej==this.k.ej)return this;
+	delete this.cache.ei;
+	//CommentByCodex2026-12-10[ Undo changes only when Edjoint topology changes. ]
+	if(!isLoad&&(ej!='_n'||!this.undo.k))this.undo.k=this.k.snapshot();
+	//CommentByCodex2026-12-10[ Loading supplies mass; do not divide restored mass again. ]
+	const oldMembers = VarVM.detachEdjoint(this,!isLoad);
+	if(oldMembers)for(const member of oldMembers)member.makeDirty();
+	if(ej!='_n'){
+		const target=VarVM.edjoint(ej),source=this.k;
+		let p=source.pp,v=source.vv;
+		if(target.es.size&&!isLoad){
+			const targetMass=target.am?1/target.am:Infinity,sourceMass=source.am?1/source.am:Infinity;
+			const totalMass=targetMass+sourceMass;
+			//CommentByCodex2026-12-10[ Join p/v by mass; shared am is inverse total mass. ]
+			p=targetMass===Infinity&&sourceMass===Infinity?(target.pp+source.pp)/2:
+				targetMass===Infinity?target.pp:sourceMass===Infinity?source.pp:
+				(target.pp*targetMass+source.pp*sourceMass)/totalMass;
+			v=targetMass===Infinity&&sourceMass===Infinity?(target.vv+source.vv)/2:
+				targetMass===Infinity?target.vv:sourceMass===Infinity?source.vv:
+				(target.vv*targetMass+source.vv*sourceMass)/totalMass;
+			target.am=totalMass===Infinity?0:1/totalMass;
+			target.dp+=source.dp;target.dv+=source.dv;target.gr+=source.gr;
+			target.mn=Math.max(target.mn,source.mn);target.mx=Math.min(target.mx,source.mx);
+			target.kv+=source.kv-source.cv;
+		}else if(!target.es.size){
+			for(const field of varKNumberFields)target[field]=source[field];
+			target.ee=[...source.ee];
+		}
+		target.eh=VarVM.ejHand(ej,source.eh);
+		for(const member of source.es){member.k=target;target.es.add(member);}
+		source.es.clear();
+		target.setNow(p,v);
+		//Existing local XYZ companions already agree; a newly joined axis adopts their angle.
+		let companion = null;
+		VarVM.forEachRingEj(this,other=>{
+			if(other!==this && (!companion || other.nath()<companion.nath()))companion = other;
+		});
+		if(companion)this.k.ea = companion.ea;
+		for(const member of this.k.es)member.makeDirty();
+	}
+	if(markChange)this.touch();
+	return this.makeDirty();
+};
+
+Var.prototype.setEa = function(angle,markChange=true){
+	if(typeof angle!='number' || !Number.isFinite(angle))throw new TypeError('Elbow angle must be finite');
+	const tau = Math.PI*2;
+	angle %= tau;
+	if(angle<0)angle += tau;
+	if(angle==0)angle = 0;
+	VarVM.forEachRingEj(this,other=>{
+		if(other.k.ea!==angle){
+			other.k.ea = angle;
+			if(markChange)other.touch();
+			other.makeDirty();
+		}
+	});
+	return this;
+};
+
+Var.prototype.ei = function(){return this.ca('ei',vr=>
+	vr.ej==='_n'?0:/_[xyzl]$/.test(vr.ej)?VarVM.ejTypes.indexOf(vr.ej.slice(-1)):4);};
+//CommentByCodex2026-12-10[ Cache only small derived values; no tensors. ]
+Var.prototype.ca = function(name,makeValue){
+	let value=this.cache[name];
+	if(value===undefined)value=this.cache[name]=makeValue(this);
+	return value;
+};
+Var.prototype.ejSize = function(){return this.k.es ? this.k.es.size : 0;};
+Var.prototype.eeX = function(){return this.ee[0];};
+Var.prototype.eeY = function(){return this.ee[1];};
+Var.prototype.eeZ = function(){return this.ee[2];};
+Var.prototype.ehX = function(){return this.eh[0];};
+Var.prototype.ehY = function(){return this.eh[1];};
+Var.prototype.ehZ = function(){return this.eh[2];};
+
+//CommentByCodex2026-12-10[ Any valid path part may name an Edjoint. When join()
+//has no supplied name, this deterministic hash avoids accidental collisions;
+//a caller can still deliberately reuse the generated name. ]
+VarVM.chooseEjName = (a,b,type='l')=>{
+	if(type.length==2 && type[0]=='_')type = type[1];
+	if(!'xyzl'.includes(type) || type.length!=1)throw new TypeError('Expected x, y, z or l');
+	const paths = [a.nath(),b.nath()].sort();
+	return 'Ej'+Hash.bytes32ToBase58(Hash.sha256(Unicode.stringToBytes(JSON.stringify(paths)))).slice(-16)+'_'+type;
+};
+
+Var.prototype.join = function(target){
+	if(typeof target=='string'){
+		VarVM.checkEj(target);
+		const type=/_[xyzl]$/.test(target)?VarVM.ejTypes.indexOf(target.slice(-1)):4;
+		if(this.ei() && target!='_n' && this.ei()!=type)throw new Error('Cannot join different Edjoint types');
+		return this.setEj(target);
+	}
+	if(!(target instanceof Var))throw new TypeError('join expects a Var or Edjoint string');
+	if(target===this)return this;
+	const mine = this.ei(),theirs = target.ei();
+	if(mine && theirs && mine!=theirs)throw new Error('Cannot join different Edjoint types');
+	if(!mine && !theirs){
+		//Two untyped scalars form a lone Edjoint; callers can choose an axis string explicitly.
+		const name = VarVM.chooseEjName(this,target);
+		this.setEj(name);
+		target.setEj(name);
+	}else if(!theirs){
+		target.setEj(this.ej);
+	}else{
+		this.setEj(target.ej);
+	}
+	return this;
+};
+
+Var.prototype.setNow = function(p,velocity){
+	this.k.setNow(p,velocity===undefined?this.k.vv:velocity);
+	return this.makeDirty();
+};
+Var.prototype.ejSetNow = function(p,velocity){
+	return this.setNow(p,velocity);
+};
+
+VarVM.removeQueuedVar = (vr,head,next)=>{
+	let prev = null,node = VarVM[head],target=vr.k;
+	while(node){
+		if(node===target){
+			if(prev)prev[next] = node[next];else VarVM[head] = node[next];
+			node[next] = undefined;
+			return;
+		}
+		prev = node;
+		node = node[next];
+	}
+};
+VarVM.retireVar = vr=>{
+	if(VarVM.nextStateRunning){
+		const events=VarVM.eventVars;
+		for(let i=0;i<events.length;i++)if(events[i]===vr)events[i]=null;
+	}
+	//CommentByCodex2026-12-10[ An inbound ptr recreates its target only on its next read. ]
+	if(vr.cache.inPtrs){
+		for(const holder of vr.cache.inPtrs){
+			if(holder.cache.ptr===vr)delete holder.cache.ptr;
+			if(holder.qcache?.ptr===vr)delete holder.qcache.ptr;
+		}
+		vr.cache.inPtrs.clear();
+	}
+	const ptr=vr.qcache?.ptr||vr.cache.ptr;
+	if(ptr)ptr.inPtrsDel(vr);
+	vr.qcache=null;
+	delete vr.cache.ptr;
+	VarVM.varsWithQcache.delete(vr);
+	const oldMembers = VarVM.detachEdjoint(vr);
+	if(oldMembers)for(const member of oldMembers)member.makeDirty();
+	VarVM.removeQueuedVar(vr,'dirtHead','dirtNext');
+	//CommentByCodex2026-12-10[ A queued k stays in this batch; it may now have no members. ]
+	vr.k.es.delete(vr);
+	vr.pu='var_deleted';
+	return vr;
+};
+
+//The two intrusive lists hold shared k objects, not duplicate member Vars.
 VarVM.popDirt = function(){
 	if(VarVM.dirtHead){
-		let vr = VarVM.dirtHead;
-		VarVM.dirtHead = vr.dirtNext;
-		vr.dirtNext = undefined; //undefined means not in list. null means end of list.
-		return vr;
+		let k = VarVM.dirtHead;
+		VarVM.dirtHead = k.dirtNext;
+		k.dirtNext = undefined;
+		return k;
 	}else{
 		return null;
 	}
@@ -500,51 +919,64 @@ VarVM.popDirt = function(){
 
 VarVM.popTemp = function(){
 	if(VarVM.tempHead){
-		let vr = VarVM.tempHead;
-		VarVM.tempHead = vr.tempNext;
-		vr.tempNext = undefined; //undefined means not in list. null means end of list.
-		return vr;
+		let k = VarVM.tempHead;
+		VarVM.tempHead = k.tempNext;
+		k.tempNext = undefined;
+		return k;
 	}else{
 		return null;
 	}
 };
 
-VarVM.pushDirt = function(vr){
-	vr.dirtNext = VarVM.dirtHead; //may be null, which means end of list. undefined means this node is not in the list.
-	VarVM.dirtHead = vr;
-	return vr;
+VarVM.pushDirt = function(k){
+	k.dirtNext = VarVM.dirtHead;
+	VarVM.dirtHead = k;
+	return k;
 };
 
-VarVM.pushTemp = function(vr){
-	vr.tempNext = VarVM.tempHead; //may be null, which means end of list. undefined means this node is not in the list.
-	VarVM.tempHead = vr;
-	return vr;
+VarVM.pushTemp = function(k){
+	k.tempNext = VarVM.tempHead;
+	VarVM.tempHead = k;
+	return k;
 };
 
-VarVM.nextState = function(dt){
-	while(this.dirtHead){ //move dirty list to temp list, reversed order but order should not matter.
-		this.pushTemp(this.popDirt());
+VarVM.velocitySleepThreshold = 1e-6;
+VarVM.nextStateRunning = false;
+//CommentByCodex2026-12-10[ Reuse event slots; topology edits cannot repeat a callback. ]
+VarVM.eventVars = [];
+
+//Each shared k integrates once; p/v mirrors are checked before it advances.
+VarVM.nextState = dt=>{
+	if(typeof dt!='number' || !Number.isFinite(dt))throw new TypeError('dt must be finite');
+	if(VarVM.nextStateRunning)throw new Error('Reentrant Var update');
+	VarVM.nextStateRunning=true;
+	let firstError = null;
+	let k;
+	try{
+		//CommentByCodex2026-12-10[ Freeze this batch; new dirt stays for the next cycle. ]
+		while(k=VarVM.popDirt())if(k.tempNext===undefined)VarVM.pushTemp(k);
+		for(let k=VarVM.tempHead;k;k=k.tempNext){
+			try{
+				//CommentByCodex2026-12-10[ Joined-away states have no members or future work. ]
+				if(!k.es.size)continue;
+				k.nextState(dt);
+				if(k.isDirtyByContent()&&k.dirtNext===undefined)VarVM.pushDirt(k);
+			}catch(error){
+				if(!firstError)firstError = error;
+			}
+		}
+		//Snapshot membership before callbacks; retain array capacity, not Var references.
+		const events=VarVM.eventVars;
+		let eventCount=0;
+		while(k=VarVM.popTemp())for(const vr of k.es)events[eventCount++]=vr;
+		for(let i=0;i<eventCount;i++){
+			const vr=events[i];events[i]=null;
+			if(vr)try{vr.fireEvents();}catch(error){if(!firstError)firstError=error;}
+		}
+	}finally{
+		VarVM.nextStateRunning=false;
 	}
-	let vr = VarVM.tempHead;
-	//TODO should there be a separate list of events BEFORE the nextState change, which would go here?
-	while(vr){ //loop over VarVM.tempHead linked list
-		//vr.nextState(dt) may fill VarVM.dirtHead linked list of Var's that become dirty, and we need to
-		//be careful not to make the effects of Var.nextState(dt) depend on the order of Vars thats called on.
-		//Will nextState call listeners, or should those all be batched after the updates? To be safe lets do that
-		//in one more batch. 2 while loops instead of 1, so the first must not empty the list
-		vr.nextState(dt);
-		vr = vr.tempNext;
-	}
-	//AFTER the nextState change.
-	while(vr = this.popTemp()){ //loop over VarVM.tempHead linked list while emptying it
-		//after eachDirtyVar.nextState(dt) is called for every Var that it could have had an effect in,
-		//do all the events, so they all see the same 
-		vr.fireEvents();
-	}
-	//FIXME on some interval or maybe pick a random up to 10 dom nodes that
-	//a Var.fieldEditor (makes checkbox, number box, slider, etc) existed in the dom tree
-	//but does not exist anymore, so do theVar.unlisten(listener)
-	//where listener.putInDom(domNode) made the editor UI that was deleted. Clean up unused object.
+	if(firstError)throw firstError;
 };
 
 //no prototype so theres no .toString() .prototype etc in it. Useful for sandboxing.
@@ -563,19 +995,10 @@ const EmptySimpleMap = Object.freeze(newVeryEmptyMap());
 //the Var event happened, such as a change of its .p or .v),
 //this Var. That sentence was too long, fixme. The event system does not create heap objects, but listeners may.
 Var.prototype.fireEvents = function(){
-	if(this.listeners){ //Set of function
-		for(let listener of this.listeners){
-			//listener(ancestorOrSelfVar,selfVar,{}) so possible future expansion of the event system to get events
-			//for changes in childs of childs... nomatter how deep, costing only height
-			//(number of someVar.up.up.up... before reaching v/V the root Var,
-			//or at least down to q such as if q===v.Bellsack.Room55 was true in that case).
-			//This is supposed to be (TODO make sure thats how it was done else upgrade it)
-			//how anyVar.fieldEditor('p' or 'v' or 'pr' or 'kv' etc,isMenu) knows when to update itself on screen,
-			//such as if you make 2 fieldEditors for the same var and field (.p .v etc) then moving one
-			//with the mouse should cause both to move at equal value. Not well tested in Bellsack.
-			//but for now 2025-11-13 I'm just doing ancestorOrSelfVar===selfVar and not firing events of parent of parent..
-			listener(this,this,EmptySimpleMap); //calling it this way avoids heap allocation such as {Var:this}.
-		}
+	const me=this;
+	for(let anc=me;anc;anc=anc.up){
+		if(!anc.listeners)continue;
+		for(const listener of anc.listeners)listener(anc,me,EmptySimpleMap);
 	}
 };
 
@@ -655,23 +1078,17 @@ It does not create heap objects for events so it can in theory handle many milli
 //idempotent, adds this Var to VarVM.dirtHead linked list
 //unless its already in that or VarVM.tempHead list as marked by this.dirtNext!==undefined.
 Var.prototype.makeDirty = function(){
-	/*if(this.dirtNext === this){ //not already queued
-		this.dirtNext = VarVM.dirtHead; //push-front
-		VarVM.dirtHead = this;
-	}*/
-	if(!this.isDirtyByList()){
-		//not in dirty list or temp list. temp list only exists during VarVM.nextState(dt). This check makes it idempotent.
-		VarVM.pushDirt(this);
-	}
-	return this; //for chaining
+	//CommentByCodex2026-12-10[ Queue the shared k once; setters do this for callers. ]
+	const k=this.k;
+	if(k.dirtNext===undefined){k.dirtNext=VarVM.dirtHead;VarVM.dirtHead=k;}
+	return this;
 };
 
-//make it dirty only if it actually changed
-Var.makeDirtyIf = function(){
-	if(this.isDirtyByContent()){
-		this.makeDirty(); //causes this.isDirtyByList() to be true if u called it
-	}
+Var.prototype.makeDirtyIf = function(){
+	if(this.isDirtyByContent())this.makeDirty();
+	return this;
 };
+Var.makeDirtyIf = Var.prototype.makeDirtyIf;
 
 //true if its been marked as dirty by makeDirty.
 Var.prototype.isDirtyByList = function(){
@@ -688,8 +1105,7 @@ Var.prototype.isDirtyByList = function(){
 //(UPDATe: Lit$ej/Ej$ would be L$ej/Ej$ cuz Lit$ became L$ and Ptr$ became P$
 //and Lits$ became Ls$ and Ptrs$ became Ps$).
 Var.prototype.isDirtyByContent = function(){
-	//FIXME this.kv!=this.cv should be this.kv!=(this.cv+this.vv) but that could have roundoff
-	return this.v || this.dp || this.dv || (this.kv!=this.cv) || (this.mn!=-Infinity) || (this.mx!=Infinity);
+	return this.k.isDirtyByContent();
 };
 
 
@@ -969,7 +1385,7 @@ Var.prototype.touchIfTpvRecursive = function(param){
 Var.prototype.canDel = function(){
 	if(!this.up) return false;
 	for(let key in this.pu) return false;
-	return this.inPtrsSize() == 0;
+	return true;
 };
 
 Var.prototype.del = function(){
@@ -979,15 +1395,7 @@ Var.prototype.del = function(){
 	for(let key in this.pu){
 		Err('Cant del Var with child '+key+', delete childs first or use delTree: '+this.path());
 	}
-	let inPtrCount = this.inPtrsSize();
-	if(inPtrCount){
-		Err('Cant del Var with '+inPtrCount+' incoming ptrs: '+this.path());
-	}
-	console.log('Deleting Var path='+this.path());
-	if(this.ptr){
-		this.ptr.inPtrsDel(this);
-		this.ptr = null;
-	}
+	VarVM.retireVar(this);
 	delete this.up.pu[this.name];
 	delete this.up[this.name];
 	//FIXME this.up still exists, so if this.abc.def.ghi still exists then ghi.up.up... will still find this and parents.
@@ -995,7 +1403,6 @@ Var.prototype.del = function(){
 
 Var.prototype.canDelTree = function(){
 	if(!this.up) return false;
-	if(this.inPtrsSize()) return false;
 	for(let key in this.pu){
 		if(!this.pu[key].canDelTree()) return false;
 	}
@@ -1021,25 +1428,43 @@ Var.prototype.delTree = function(){
 
 //copy copyMe.p to this.p, copyMe.v to this.v, etc, but nothing in this.pu (childs) cuz thats not local.
 //Its only the fields that count as longterm game state, not temp vars used DURING a physics cycle like this.gr.
-//Does not copy .epsilon or .accelMul cuz those are set once in code in the varName/*p v e a*/ syntax,
+//Does not copy .ep or .am cuz those are set once in code in the varName/*p v e a*/ syntax,
 //which I might change to include pr ps cv and maybe more, but i might leave that to the fieldEditor UI etc.
+Var.prototype.closeChilds = function(){
+	for(const name of Object.keys(this.pu)){
+		VarVM.resetRetiredSubtree(this.pu[name]);
+		delete this[name];
+	}
+	this.pu=Object.create(null);
+	return this;
+};
+//mc and pt are intentionally ordinary directly readable/writable fields.
+//Call enforceStructure() after changing either one when existing children need immediate normalization/closure.
+//CommentByCodex2026-12-10[ mc and pt are metadata; callers choose enforcement policy. ]
+
 Var.prototype.copyLocalFrom = function(copyMe){
-	this.p = copyMe.p;
-	this.v = copyMe.v;
+	this.setEj(copyMe.ej,false,true);
+	this.pp = copyMe.p;
+	this.vv = copyMe.v;
+	this.j = copyMe.j;
 	this.t = copyMe.t;
 	this.tp = copyMe.tp; //not copied to/from tomcat, is only for updating .t
 	this.tv = copyMe.tv; //not copied to/from tomcat, is only for updating .t
 	this.pr = copyMe.pr;
 	this.ps = copyMe.ps;
 	this.cv = copyMe.cv;
-	this.ej = copyMe.ej instanceof EdJoint ? copyMe.ej : new EdJoint(this);
-	this.ejX = Number.isFinite(copyMe.ejX) ? copyMe.ejX : 0;
-	this.ejY = Number.isFinite(copyMe.ejY) ? copyMe.ejY : 0;
-	this.ejZ = Number.isFinite(copyMe.ejZ) ? copyMe.ejZ : 0;
+	this.ts=copyMe.ts;
+	this.gp=copyMe.gp;
+	this.ep=copyMe.ep;
+	this.am=copyMe.am;
+	this.mc=copyMe.mc;
+	this.pt=copyMe.pt;
+	this.setEa(copyMe.ea,false);
+	this.makeDirty();
 };
 
 Var.prototype.Mn = function(val){
-	this.mn = Math.max(this.min,val);
+	this.mn = Math.max(this.mn,val);
 	return this.makeDirty();
 };
 
@@ -1128,7 +1553,7 @@ var tileStringToBytes = s=>base64ToBytes(s.substring(s.indexOf('$')+1));
 
 //this.big can be a [] list of strings that get joined by \n, normally 1 line each,
 //or a single string, or null/undefined to just use .name.
-//.name is derived from .big if it exists. someVar.name == ('PrefixOfBigIncludingTheFirst$'+sha256(someVar.bigSt())),
+//.name is derived from .big if it exists. someVar.name == ('PrefixOfBigIncludingTheFirst$'+Hash.sha256(someVar.bigSt())),
 //or if .bigSt() contains no '$' then it just puts some default prefix.
 //it used to be gob$ (in Blob Monsters Game) but i think '$' is an ok prefix by itself.
 Var.prototype.bigSt = function(){
@@ -1201,22 +1626,54 @@ Var.prototype.getOb = function(){
 //To limit the risk of that, it should use game.tryEval(string) but as of 2025-2-17 it just evals nearly everything.
 //Another way to limit that risk is to use wikibinator203 instead of javascript as the model of gob.brain code
 //which is likely to be a far future upgrade.
-Var.prototype.loadMap = function(map, opt={}){ //opt can contain isAutoEval=true andOr keepNewest=true (compare by .t) or neither.
-	let replaceSelf = !opt.keepNewest || opt.internal_mapWinsTimeTies || ((map.t!==undefined) && (this.t < map.t));
+Var.prototype.loadMap = function(map, opt={}){ //opt can choose keepNewest by .t, keepHighestJ, or neither.
+	if(!map||typeof map!=='object'||Array.isArray(map))throw new TypeError('Var.loadMap expects an object');
+	map=VarVM.normalizeLoadFields(map);
+	if(opt.keepHighestJ && map.j===undefined){
+		throw new Error('keepHighestJ requires map.j at '+this.path());
+	}
+	let mapJ = map.j===undefined ? 0 : map.j;
+	let localIsClean = (this.p == this.tp) && (this.v == this.tv);
+	let replaceSelf = opt.keepHighestJ ?
+		(
+			this.j < mapJ ||
+			(
+				this.j === mapJ &&
+				(
+					opt.internal_mapWinsJTies ||
+					(opt.mapWinsEqualJIfLocalClean && localIsClean)
+				)
+			)
+		) :
+		(!opt.keepNewest || opt.internal_mapWinsTimeTies || ((map.t!==undefined) && (this.t < map.t)));
 	if(replaceSelf){
-		this.p = map.p || 0; //position
-		this.v = map.v || 0; //velocity
-		if(map.gp!== undefined) this.gp = map.gp;
-		if(map.pr!== undefined) this.pr = map.pr; //spring at-rest length
-		if(map.ps!== undefined) this.ps = map.ps; //spring strength, or 0 to not use spring
-		if(map.cv!== undefined) this.cv = map.cv; //base velocity decay
+		if(map.ej!==undefined&&map.ej!==null)VarVM.checkEj(map.ej);
+		if(map.ea!==undefined&&!Number.isFinite(map.ea))throw new TypeError('ea must be finite');
+		//CommentByCodex2026-12-10[ Loading aliases restores one state, not added masses. ]
+		this.setEj(map.ej??'_n',false,true);
+		this.pp = map.p ?? 0;
+		this.vv = map.v ?? 0;
+		for(const field of ['gp','pr','ps','cv','ts','ep','am']){
+			this[field]=map[field]??VarVM.fieldDefaults[field];
+		}
+		if(map.ts===undefined&&map.vv!==undefined)this.ts=map.vv; //Old saves used vv for time speed.
+		this.mc=map.mc??3e7;
+		this.pt=map.pt??false;
+		this.setEa(map.ea??0,false);
+		this.makeDirty();
 		//FIXME copy .big here? .name is supposed to be derived from it deterministicly if it exists, and since this (Var) already exists, it should already have that and it cant change. "childVar = this[big];" in the code below does that. so it should work.
-		console.log('FIXME copy the other fields if exist, Var got a few new fields, including Var.accelMul (might be too long a name might should rename it to .ma for mass and use 1/this.ma as accelMul). But we are only supposed to copy the ones that arent temp fields. if they can be derived (even if it has float roundoff) dont send those.');
 		//this.t = Math.max(this.t||0, map.t||0); //in case !opt.keepNewest, dont want to put in a lower t from map.
 		
 		//this.touch(Math.max(this.t||0, map.t||0)); //sets this.t to that param, this.tp to this.p, and this.tv to this.v, meaning the values of p and v last time t changed.
 		//See comment about t=0 vs t=1 search for "//2026-6-6: ok. lets boot in var constructor as t=0, but from loadMap use ||1."
-		this.touch(Math.max(this.t||1, map.t||1)); //sets this.t to that param, this.tp to this.p, and this.tv to this.v, meaning the values of p and v last time t changed.
+		if(opt.keepHighestJ){
+			this.j = mapJ;
+			this.tp = this.p;
+			this.tv = this.v;
+		}else{
+			if(map.j!==undefined) this.j = map.j;
+			this.touch(Math.max(this.t||1, map.t||1)); //sets t/tp/tv without adding j
+		}
 	}
 	/*if(map.pu){ //childs of any names. This is the !flatPu way.
 		for(let id in map.pu){
@@ -1224,8 +1681,8 @@ Var.prototype.loadMap = function(map, opt={}){ //opt can contain isAutoEval=true
 			//let childVar = this[id]; //reuses if exist, else creates using varProxyHandler as Var is a js Proxy object.
 			let childVar = this.pu[id];
 			if(!childVar){
-				let big = childMap.big || id;
-				childVar = this[big];
+				let big = childMap.big ?? id;
+				childVar = this.pU(big);
 				if(childVar.name != id){
 					Err('Wrong hash. big did not generate expected id of '+id+', from big='+big);
 					//you could just do this[id] but that wouldnt create this[id].big which id is derived from.
@@ -1234,17 +1691,22 @@ Var.prototype.loadMap = function(map, opt={}){ //opt can contain isAutoEval=true
 			childVar.loadMap(childMap, opt);
 		}
 	}*/
-	let incoming = map.pu || map; //map if flatPu, else map.pu
-	for(let id in incoming){
+	let incoming = map.pu || map;
+	for(const storedId of Object.keys(incoming)){
+		const id=isVarPathPrefix(storedId)?VarVM.normalizePath(storedId):storedId;
 		if((incoming==map.pu) || isChildName(id)){ //isChildName(id) should always be true if its map.pu, but if its map it can have map.p map.v etc in it too.
-			let childMap = incoming[id];
+			let childMap = incoming[storedId];
 			//let childVar = this[id]; //reuses if exist, else creates using varProxyHandler as Var is a js Proxy object.
+			//CommentByCodex2026-12-10[ Reuse existing immutable content identities.
+			//Only a newly created child needs the pU name check below. ]
 			let childVar = this.pu[id];
 			opt.internal_mapWinsTimeTies = false; //keep Var.p Var.v etc if Var.t==incomingData.t
+			opt.internal_mapWinsJTies = false;
 			if(!childVar){
-				let big = childMap.big || id;
-				childVar = this[big];
+				let big = childMap.big ?? id;
+				childVar = this.pU(big);
 				opt.internal_mapWinsTimeTies = true; //cuz just now created childVar, take the values from map if tied. Var.t will start at 0 and tie at 0 if we dont do this.
+				opt.internal_mapWinsJTies = true;
 				if(childVar.name != id){
 					Err('Wrong hash. big did not generate expected id of '+id+', from big='+big);
 					//you could just do this[id] but that wouldnt create this[id].big which id is derived from.
@@ -1254,6 +1716,7 @@ Var.prototype.loadMap = function(map, opt={}){ //opt can contain isAutoEval=true
 				childVar.loadMap(childMap, opt);
 			}finally{
 				delete opt.internal_mapWinsTimeTies;
+				delete opt.internal_mapWinsJTies;
 			}
 		}
 	}
@@ -1273,16 +1736,10 @@ Var.prototype.loadJson = function(json, opt={}){
 };*/
 //Var.prototype.clear = function(map){ //FIXME why does Var.clear take a map param? Shouldnt it be theVar.clear() no param?
 Var.prototype.clear = function(){
-	if(this.dirtNext !== undefined){
-		console.log('WARNING: The new (2025-11-13) Var event system has '+this+' in VarVM.dirtHead linked list, so Var.clear() it at that time might cause bugs? Just after VarVM.nextState(dt) is probably the best time to delete it. Or maybe it should be marked for clearing during VarVM.nextState(dt)? FIXME need to remove this from the VarVM.dirtHead list or VarVM.tempHead list. Since those are singly linked lists, we cant efficiently remove that here, have to wait for VarVM.nextState(dt) which does that but also that may put some Vars back into the dirty list by listeners of other Vars modifying some Vars then calling theVar.makeDirty() to say ijt did that or calling funcs which internally call makeDirty.');
-	}
-	//FIXME? calling nextState
 	this.nextState(0);
-	for(let key in this.pu){
-		delete this[key]; //cuz is duplicated in this[childName] and this.pu[childName]
-	}
-	this.pu = {}; //empty this.pu
-	this.listeners = null; //delete the Set of functions if exists
+	this.closeChilds();
+	this.listeners=null;
+	return this;
 };
 
 Var.prototype.toJson = function(excludeBig_or_optionsMap){
@@ -1294,11 +1751,11 @@ Var.prototype.toJSON = function(){ //for if this is used in JSON.stringify(someV
 };
 
 var Load = json=>{
-	V.loadJson(json, {isAutoEval: true});
+	v.loadJson(json, {isAutoEval: true});
 };
 
 //TODO do StateSearch using excludeBig_or_optionsMap as being a {} options map, and put the query in there.
-var State = excludeBig_or_optionsMap=>V.toJson(excludeBig_or_optionsMap);
+var State = excludeBig_or_optionsMap=>v.toJson(excludeBig_or_optionsMap);
 
 /*
 //like State(excludeBig) except calls query(vr)=> true or false, and if its true then includes vr (a Var).
@@ -1446,11 +1903,11 @@ Var.prototype.toMap = function(excludeBig_or_optionsMap){
 	if(query(this)){
 		includeThisBranch = true;
 	}
-	let addChildsLater = {};
-	for(let childName in this.pu){ //get childs to add later. Just want to know if it found anything to add so we can skip the whole thing if not.
+	let addChildsLater = Object.create(null);
+	for(let childName of Object.keys(this.pu)){ //get childs to add later. Just want to know if it found anything to add so we can skip the whole thing if not.
 		//flatPu makes the json about half as deep. Childs start with capital letter,
 		//built ins like p v toString start lowercase.
-		//let pu = options.flatPu ? ret : (ret.pu || (ret.pu = {}));
+		//let pu = options.flatPu ? ret : (ret.pu || (ret.pu = Object.create(null)));
 		//pu[childName] = this.pu[childName].toMap(options); //not options.fromRoot
 		let mapOrNull = this.pu[childName].toMap(options); //not options.fromRoot
 		if(mapOrNull){
@@ -1465,12 +1922,13 @@ Var.prototype.toMap = function(excludeBig_or_optionsMap){
 	let ret = {
 		p: this.p,
 		v: this.v,
+		j: this.j,
 		//name: this.name,
 		//pu: {},
 	};
-	//always: if(this.t){
+	if(!options.excludeT){
 		ret.t = this.t; //UTC time updated. not all code will use this. but each Var is a time-series of 2 numbers: position and velocity.
-	//}
+	}
 	if(this.ps){
 		ret.ps = this.ps; //spring strength of p toward pr
 		if(this.pr){ //only include target spring position if it would have an effect, aka if spring strength is nonzero
@@ -1478,13 +1936,23 @@ Var.prototype.toMap = function(excludeBig_or_optionsMap){
 		}
 	}
 	if(this.cv){
-		ret.cv = this.cv; //base velocity decay, which kv is reset to in Var.nextState(dt)
+		ret.cv = this.cv;
 	}
-	if(this.big && !options.excludeBig){
+	if(this.ts!==VarVM.defaultTS)ret.ts=this.ts;
+	if(this.gp!==DefaultGp)ret.gp=this.gp;
+	if(this.ep!==DefaultEpsilon)ret.ep=this.ep;
+	if(this.am!==1)ret.am=this.am;
+	if(this.ej!=='_n')ret.ej=this.ej;
+	if(this.ea)ret.ea=this.ea;
+	if(this.mc!==3e7)ret.mc=this.mc;
+	if(this.pt)ret.pt=this.pt;
+	if(this.p===0)delete ret.p;
+	if(this.v===0)delete ret.v;
+	if(this.big!==null && this.big!==undefined && !options.excludeBig){
 		ret.big = this.big;
 	}
 	for(let childName in addChildsLater){ //add the childs found earlier, after p v t etc.
-		let pu = options.flatPu ? ret : (ret.pu || (ret.pu = {}));
+		let pu = options.flatPu ? ret : (ret.pu || (ret.pu = Object.create(null)));
 		pu[childName] = addChildsLater[childName];
 	}
 	if(wasFromRoot){
@@ -1646,11 +2114,11 @@ Var.prototype.setBest = function(){
 	// Deactivate all siblings
 	for (const name in parent.pu) {
 		const sib = parent.pu[name];
-		if (sib && sib !== this) sib.p = 0; //TODO u might want to delete it also but not from this setBest func. See .e (vs .p)
+		if (sib && sib !== this) sib.pp = 0; //TODO u might want to delete it also but not from this setBest func. See .e (vs .p)
 	}
 
 	// Activate this one
-	this.p = 1;
+	this.pp = 1;
 	this.t = TimeId();
 };
 
@@ -1696,13 +2164,7 @@ Var.prototype.searchYXRGoal = function(y, x, r, goal, maxResults){
 };
 
 Var.prototype.if0 = function(newP){ //instant, unlike .set
-	if(!this.p) this.p = newP;
-	return this;
-};
-
-Var.prototype.setNow = function(newP, optionalNewV){
-	this.p = newP;
-	if(optionalNewV !== undefined) this.v = optionalNewV;
+	if(!this.p) this.pp = newP;
 	return this;
 };
 
@@ -1802,7 +2264,7 @@ const varSuffixLen = nameOrBig=>(nameOrBig.length-varPrefixLen(nameOrBig)); //le
 //VarjsRedesignY2027M7D25:
 //A direct non-path segment. This is the cheap syntax part of isVarLit.
 //isVarLit also rejects hash-shaped ids so raw literals and generated hash ids do not overlap.
-const VarLitRegex = /^[A-Z_][a-zA-Z0-9_$]*$/;
+const VarLitRegex = /^[A-Z_$][a-zA-Z0-9_$]*$/;
 
 //VarjsRedesignY2027M7D25:
 //An already-derived Var hash id: Prefix$sha252Base64.
@@ -1833,8 +2295,8 @@ const DotPathSegmentRegex = /^[A-Za-z_$][a-zA-Z0-9_$]*$/;
 //anchored with ^...$. isVarPath rejects any whitespace anywhere in a path string.
 const ContainsWhitespaceRegex = /\s/;
 
-var isVarHash = s=>VarHashRegex.test(s);
-var isVarHashPrefix = s=>VarHashPrefixRegex.test(s);
+var isVarHash = s=>nameSyntax(s)==='legacy'&&VarHashRegex.test(s);
+var isVarHashPrefix = s=>nameSyntax(s)==='legacy'&&VarHashPrefixRegex.test(s);
 var isBareLowercaseIdent = s=>BareLowercaseIdentRegex.test(s);
 var isDotPathSegment = s=>DotPathSegmentRegex.test(s);
 
@@ -1848,10 +2310,7 @@ var varHashPrefixOfBig = s=>{
 	return prefix;
 };
 
-var isVarPathPrefix = s=>(
-	(s[1]=='.' && (s[0]=='q' || s[0]=='v' || s[0]=='V')) ||
-	(s[0]=='n' && s[1]=='s' && s[2]=='.') //TODO only q v q. v. no ns. no ns
-);
+var isVarPathPrefix = s=>/^(v|V|q|Q|NS|ns)(?=\.|\[)/.test(s);
 
 const ed25519PubKeyBytesToName = bytes=>"Ed$"+bytesToBase64(bytes); //32 byte pubkey, 1 char longer suffix (43) than a sha252 hash suffix (43) so doesnt think its a hash
 
@@ -1874,6 +2333,7 @@ var isVarLit = nameOrBig=>{
 //Direct non-path segment that goes into Var.name directly.
 //Starts A-Z_ and is not hash-shaped.
 var isVarLit = nameOrBig=>(
+	nameSyntax(nameOrBig)!=='vag' &&
 	nameOrBig.length <= MaxLiteralNameLen &&
 	!isVarHash(nameOrBig) &&
 	VarLitRegex.test(nameOrBig)
@@ -1884,7 +2344,12 @@ var isVarLit = nameOrBig=>(
 	(possibleName.startsWith('v.') && isVarLit(possibleName.substring('v.'.length)));
 */
 //var isChildName = possibleName=>(isVarLit(possibleName) || isVarPath(possibleName));
-var isChildName = possibleName=>(isVarLit(possibleName) || isVarHash(possibleName) || isVarPath(possibleName));
+//CommentByCodex2026-12-10[ Varjs does not depend on Vagjs, but accepts its ids.
+// b..._ is hashed byte content; q..._ is unknown content, with optional size
+// (q300b..._ for 300 bytes, qMakeUpAName_ for unknown size). ]
+var isByteVarName = name=>/^[bq][A-Za-z0-9_]*_$/.test(name);
+var isNamedVagVar = name=>/^[A-Z_][A-Za-z0-9_$]*_[A-Za-z0-9_$]+$/.test(name);
+var isChildName = name=>(isByteVarName(name)||isNamedVagVar(name)||isVarLit(name)||isVarHash(name)||isVarPath(name));
 
 const MaxVarPathLen = 512; //including paths in paths, see isVarPath
 
@@ -1905,6 +2370,7 @@ ns.Odos.Lone.Ghosts.Lone.Waves.WavyBell200.Ptrs$fn['v.Bellsack.Room1.Shape.Sak$N
 should have made v.Bellsack.Room1.Shape.Sak$NUrpaxxk7jDslEyguqyMLn4YUqCAC8gOIXmsf2DbzHB display inline.
 */
 var isVarPath = s=>{
+	s=VarVM.normalizePath(s);
     if (s.length > MaxVarPathLen) return false;
 	// q ns and NS mean the same thing. v and V mean the same thing. Going forward (2026-5-28+) use v. for root and q. for room.
     //if (!(s.startsWith('q.') || s.startsWith('ns.') || s.startsWith('v.') || s.startsWith('V.'))) return false; //TODO change V to v
@@ -1926,6 +2392,7 @@ var isVarPath = s=>{
 };
 
 VarVM.varPathPartsElseNull = path=>{
+	path=VarVM.normalizePath(path);
 	if(!isVarPath(path)) return null;
 	let parts = [];
 	let i = 0;
@@ -1988,9 +2455,9 @@ VarVM.getOrCreateVarElseNullIfInvalidString = function(path){
 	let root = parts[0];
 	let vr = null;
 	if(root == 'v' || root == 'V'){
-		vr = this.rootV;
+		vr = window.v;
 	}else if(root == 'q' || root == 'ns' || root == 'NS'){
-		vr = this.rootQ;
+		vr = window.q;
 	}
 	if(!vr) return null;
 	for(let i=1; i<parts.length; i++){
@@ -2027,8 +2494,10 @@ Var.prototype.inPtrsDel = function(vr){
 			Err('This often happens when you try to add a new function or field to the Var class at runtime. Put it in Var.prototype or in the Var constructor this.theField = null; or = undefined; so the Proxy (prototype of prototype of each Var instance) is not touched. One prototype deep is where you put class functions. Child Vars cant start with lowercase letter, such as toString p v or you gave: '+nameOrBig);
 		}*/
 Var.prototype.pU = function(nameOrBig){
-	let ret = this.pu[nameOrBig];
-	if(ret) return ret;
+	if(typeof nameOrBig!=='string')throw new TypeError('Var child name must be a string');
+	let ret=this.pu[nameOrBig];
+	if(ret)return ret;
+	if(isByteVarName(nameOrBig)||isNamedVagVar(nameOrBig))return new Var(this,nameOrBig,null,this.ob||null);
 
 	if(isVarPathPrefix(nameOrBig) && !isVarPath(nameOrBig)){
 		Err('Bad/too-long Var path, paths are never hashed: '+nameOrBig);
@@ -2091,7 +2560,7 @@ Var.prototype.pU = function(nameOrBig){
 		if(listOfLists.length){
 			ret.vars = []; //same order as in gob.vars, a list instead of the .pu {} of paramName to Var. Vars either way.
 			for(let list of listOfLists){
-				let paramName = list[0]; //TODO if theres more stuff in it, do whats normally done after getParamNames, fill in .p .v .epsilon andOr .accelMul etc.
+				let paramName = list[0]; //TODO if theres more stuff in it, do whats normally done after getParamNames, fill in .p .v .ep andOr .am etc.
 				ret.vars.push(ret.pU(paramName));
 			}
 		}
@@ -2219,57 +2688,114 @@ const varProxyHandler = {
 //Var.prototype = new Proxy(Var.prototype, varProxyHandler);
 //Prevent varProxyHandler.set from happening in the Var constructor. The Proxy is attached
 //as proto of Var.prototype after every built-in constructor field and prototype method exists.
-Var.prototype.po = false;
-Var.prototype.big = null;
-Var.prototype.name = null;
-Var.prototype.cache = null;
-Var.prototype.ptr = null;
-Var.prototype.up = null;
-Var.prototype.h = 0;
-Var.prototype.pu = null;
-Var.prototype.ob = null;
-Var.prototype.obs = null;
-Var.prototype.p = 0;
-Var.prototype.v = 0;
-Var.prototype.j = 0;
-Var.prototype.t = 0;
-Var.prototype.tp = 1;
-Var.prototype.tv = 1;
-Var.prototype.kv = 0;
-Var.prototype.dp = 0;
-Var.prototype.dv = 0;
-Var.prototype.gr = 0;
-Var.prototype.prevGr = 0;
-Var.prototype.mn = -Infinity;
-Var.prototype.mx = Infinity;
-Var.prototype.poten = 0;
-Var.prototype.prevP = 0;
-Var.prototype.epsilon = DefaultEpsilon;
-Var.prototype.accelMul = 1;
-Var.prototype.e = 0;
-Var.prototype.gp = DefaultGp;
-Var.prototype.pr = 0;
-Var.prototype.ps = 0;
-Var.prototype.cv = 0;
-Var.prototype.vv = 0;
-Var.prototype.listeners = null;
-Var.prototype.dirtNext = undefined;
-Var.prototype.tempNext = undefined;
-Var.prototype.ej = null;
-Var.prototype.ejX = 0;
-Var.prototype.ejY = 0;
-Var.prototype.ejZ = 0;
-Var.prototype.path_ = null;
-Var.prototype.nath_ = null;
+Var.prototype.po = false; //Prototype fallback for po object/existence cache flag.
+Var.prototype.big = null; //Prototype fallback for optional large name payload.
+Var.prototype.name = null; //Prototype fallback for local Var name.
+Var.prototype.cache = null; //Prototype fallback for application/runtime derived-value cache.
+Var.prototype.qcache = null; //CommentByCodex2026-12-10[ Cleared when VarVM.setQ changes rooms. ]
+Var.prototype.k = null; //CommentByCodex2026-12-10[ Shared scalar state, private until joined. ]
+Var.prototype.undo = null; //CommentByCodex2026-12-10[ Topology-edit undo snapshots only. ]
+// A Wave is a native Var. Its one saved owner number lives on the original
+// GobId$ child, so edits, copies and native save/load all see the same value.
+function validWaveOdoId(value){
+	if(!Number.isInteger(value)||value<0||value>7)throw RangeError("Wave odoId must be an integer from 0 to 7");
+	return value;
+}
+Object.defineProperty(Var.prototype,"odoId",{
+	get(){return validWaveOdoId(this.pu?.GobId$?.p??1);},
+	set(value){
+		validWaveOdoId(value);
+		this.pU("GobId$").setNow(value,0);
+	}
+});
+Object.defineProperty(Var.prototype,'ptr',{
+	get(){
+		const cached=this.qcache?.ptr||this.cache.ptr;
+		if(cached)return cached;
+		const value=VarVM.getOrCreateVarElseNullIfInvalidString(this.name);
+		if(!value)return null;
+		if(VarVM.isQPath(this.name)){
+			(this.qcache||(this.qcache={})).ptr=value;
+			VarVM.varsWithQcache.add(this);
+		}else this.cache.ptr=value;
+		value.inPtrsAdd(this);
+		return value;
+	},
+	configurable:true
+});
+Var.prototype.up = null; //Parent Var fallback; root has null.
+Var.prototype.h = 0; //Tree-height fallback.
+Var.prototype.pu = null; //Direct-child map fallback; instances create their own null-prototype object.
+Var.prototype.mc = 3e7; //maxChilds fallback; 0 closes descendants recursively, values >=1e7 mean at least that many supported.
+Var.prototype.pt = false; //StochasticVector pointer-container fallback; child p weights sum to 1, normally one 1 and the others 0.
+Var.prototype.ob = null; //Application runtime object fallback.
+Var.prototype.p = 0; //Scalar position/value fallback.
+Var.prototype.v = 0; //Scalar velocity fallback.
+Var.prototype.j = 0; //Logical version fallback.
+Var.prototype.t = 0; //Timestamp fallback.
+Var.prototype.tp = 1; //Last-touched p fallback used for direct-change detection.
+Var.prototype.tv = 1; //Last-touched v fallback used for direct-change detection.
+Var.prototype.kv = 0; //Current/temporary velocity decay fallback.
+Var.prototype.dp = 0; //Temporary position-rate contribution fallback.
+Var.prototype.dv = 0; //Temporary velocity-rate contribution fallback.
+Var.prototype.gr = 0; //Temporary gradient fallback.
+Var.prototype.prevGr = 0; //Previous-gradient debug fallback.
+Var.prototype.mn = -Infinity; //Temporary lower p bound fallback.
+Var.prototype.mx = Infinity; //Temporary upper p bound fallback.
+Var.prototype.prevP = 0; //Saved p for epsilon probing fallback.
+Var.prototype.ep = DefaultEpsilon; //Numerical-gradient epsilon fallback.
+Var.prototype.am = 1; //Acceleration multiplier fallback.
+Var.prototype.e = 0; //Local evaluated/active amount fallback.
+Var.prototype.gp = DefaultGp; //Gradient position-correction multiplier fallback.
+Var.prototype.pr = 0; //Spring target fallback.
+Var.prototype.ps = 0; //Spring strength fallback.
+Var.prototype.cv = 0; //Persistent base velocity decay fallback.
+Var.prototype.ts = VarVM.defaultTS; //Shared time-scale fallback.
+Var.prototype.listeners = null; //Listener Set fallback; actual Set is lazy.
+Var.prototype.dirtNext = undefined; //Dirty linked-list pointer fallback.
+Var.prototype.tempNext = undefined; //Temporary batch linked-list pointer fallback.
+for(const field of ['j','t','tp','tv','e','pr','ps','cv','ts','kv','gr','prevGr',
+	'mn','mx','am','dp','dv','gp','ep','prevP']){
+	Object.defineProperty(Var.prototype,field,{
+		get(){return this.k[field];},set(value){
+			if(!Object.is(this.k[field],value)){this.k[field]=value;this.makeDirty();}
+		},configurable:true
+	});
+}
+for(const field of ['dirtNext','tempNext'])Object.defineProperty(Var.prototype,field,{
+	get(){return this.k[field];},set(value){this.k[field]=value;},configurable:true
+});
+Object.defineProperties(Var.prototype,{
+	//CommentByCodex2026-12-10[ p/v are fast mirrors; pp/vv broadcast writes immediately. ]
+	pp:{get(){return this.p;},set(value){
+		if(this.k.setNow(value,this.k.vv))this.makeDirty();
+	},configurable:true},
+	vv:{get(){return this.v;},set(value){
+		if(this.k.setNow(this.k.pp,value))this.makeDirty();
+	},configurable:true},
+	ej:{get(){return this.k.ej;},set(value){this.setEj(value);},configurable:true},
+	ea:{get(){return this.k.ea;},set(value){this.setEa(value);},configurable:true},
+	es:{get(){return this.k.es;},configurable:true},
+	ee:{get(){return this.k.ee;},set(value){
+		if(!Array.isArray(value)||value.length!==3)throw new TypeError('ee expects [x,y,z]');
+		const out=this.ee;
+		out[0]=value[0];out[1]=value[1];out[2]=value[2];
+	},configurable:true},
+	eh:{get(){return this.k.eh;},set(value){
+		if(!Array.isArray(value)||value.length!==3)throw new TypeError('eh expects [x,y,z]');
+		const out=this.eh;
+		out[0]=value[0];out[1]=value[1];out[2]=value[2];
+	},configurable:true}
+});
 
 //Var.prototype.pushEpsilon = function(epsilon){
 Var.prototype.pushEpsilon = function(){
 	this.prevP = this.p;
-	this.p += this.epsilon;
+	this.pp += this.ep;
 };
 
 Var.prototype.popEpsilon = function(){
-	this.p = this.prevP;
+	this.pp = this.prevP;
 	this.prevP = 0;
 };
 
@@ -2286,42 +2812,44 @@ var singleQuoteEscape = str=>{
 //removed doAbbrev, moved that to nath, cuz .path_ cache interfered with that: //if doAbbrev, then if the path is the current ns (such as v.Bellsack.Room5) returns 'ns', else full path.
 //FIXME dont cache it in path_ if its the ns one?
 Var.prototype.path = function(){
-	if(!this.path_){
+	if(!this.cache.path){
 		//return this.up ? this.up.path()+'.'+this.name : this.name;
 		if(!this.up){
-			this.path_ = this.name; //likely is 'v' the root, or previously (before 2025-10-30) was 'V'.
+			this.cache.path = this.name; //likely is 'v' the root, or previously (before 2025-10-30) was 'V'.
 		//}else if(doAbbrev && (this == ns)){
-		//	this.path_ = 'ns';
+		//	this.cache.path = 'ns';
 		}else{
 			let upPath = this.up.path();
 			//if(isVarPath(this.name)){ //this is wrong cuz its a .name not the whole path
 			if(isDotPathSegment(this.name)){ //if(isVarLit(this.name)){
-				this.path_ = upPath+'.'+this.name;
+				this.cache.path = upPath+'.'+this.name;
 			}else{
-				this.path_ = upPath+'['+singleQuoteEscape(this.name)+']';
+				this.cache.path = upPath+'['+singleQuoteEscape(this.name)+']';
 			}
 		}
 	}
-	return this.path_;
+	return this.cache.path;
 };
 
 //returns the ns. path if its in the ns, else returns path from v.
 Var.prototype.nath = function(){ //TODO rename to qath?
-	if(!this.nath_){
+	if(!this.qcache?.nath){
+		const qc=this.qcache||(this.qcache={});
+		VarVM.varsWithQcache.add(this);
 		if(!this.up){
-			this.nath_ = this.name; //likely is 'v' the root, or previously (before 2025-10-30) was 'V'.
+			qc.nath = this.name; //likely is 'v' the root, or previously (before 2025-10-30) was 'V'.
 		}else if(this == q){ //}else if(this == ns){
-			this.nath_ = 'q'; //this.nath_ = 'ns';
+			qc.nath = 'q'; //this.nath_ = 'ns';
 		}else{
 			let upNath = this.up.nath();
 			if(isDotPathSegment(this.name)){ //if(isVarLit(this.name)){
-				this.nath_ = upNath+'.'+this.name;
+				qc.nath = upNath+'.'+this.name;
 			}else{
-				this.nath_ = upNath+'['+singleQuoteEscape(this.name)+']';
+				qc.nath = upNath+'['+singleQuoteEscape(this.name)+']';
 			}
 		}
 	}
-	return this.nath_;
+	return this.qcache.nath;
 };
 
 Var.prototype.toString = function(){
@@ -2330,86 +2858,11 @@ Var.prototype.toString = function(){
 	//return '{type:"vox_var",p:'+this.p+',v:'+this.v+',kv:'+this.kv+',dp:'+this.dp+',dv:'+this.dv+',mn:'+this.mn+',mx:'+this.mx+'}';
 };
 
-console.error('TODO this VarVM.next should be called instead of lamglLoopBody andOr VarGradientGL etc calling nextState on specificly the Vars it modified (ball states, bell5 states, etc), and do move opt={} into q.Opt. The rule is, as in Var.makeDirty(), a Var is dirty if it has nonzero .v or has been modified, and nextState should be called on ALL Vars that are dirty. If it remains dirty after nextState(dt), such as its velocity has not yet run down by velocityDecay/kv/cv then it becomes dirty again and that happens again next cycle too. We wont have to directly call Var.touch() or the other 2 like it. VarVM.next Var.makeDirty Var.set .');
-VarVM.next = function(dt){
-	let list =  VarVM.dirtHead;				// capture current queue
-	VarVM.dirtHead = null;					// new dirties start next list
-
-	while(list){
-		const d = list;						// current Var
-		list     = d.dirtNext;				// advance before we overwrite
-		d.dirtNext = d;						// self-ref â‡’ clean / inactive
-
-		/* 1 â”€ heavy integrator (only place .p / .v change) */
-		d.nextState(dt);					// may change d.v
-
-		/* 2 â”€ notify observers once */
-		if(d.listeners){
-			for(const fn of d.listeners) try{ fn(d); } catch(e){ console.error(e); }
-		}
-
-		/* 3 â”€ still moving? schedule itself for next frame */
-		if(d.v !== 0){						// uses the public API
-			d.makeDirty();					// will be processed next VarVM.next
-		}
-	}
-};
+//Retain the old scheduler spelling as the same two-pass update.
+VarVM.next = dt=>VarVM.nextState(dt);
 
 Var.prototype.nextState = function(dt){
-	
-	if(this.p != this.p){ //FIXME remove this, was added 2025-8-5 during isBallCacheOptimization cuz balls keep turning NaN after few seconds
-		this.p = (Math.random()-0.5)*30;
-		this.v = 0;
-		console.log('Var.nextState ugly hack just changed NaN p to '+this.p+' and v to '+this.v+' path='+this.path());
-	}
-	
-	
-	if(dt){
-		//use someVar.nextState(0) to clear someVar.kv someVar.dp etc, without modifying someVar.p or .v etc.
-		//For use during gradient of things that might happen but have not decided to make them happen.
-		
-		//this.v = 0; //FIXME
-		//let nextP = this.p + dt*(this.v+this.dp);
-		if(this.ps){ //spring strength is nonzero. TODO fix blobMonstersGame it has if(this.pr) should be ps.
-			//this.gr += TODO something about this.pr and this.ps as parabola.
-			//let positionDiff = this.pr-this.p; //FIXME is this backward? accel negative gradient
-			let positionDiff = this.p-this.pr;
-			let partOfGradientFromParabola = positionDiff*this.ps; //TODO divide by 2 like potentialenergy of stack of z tall mass is z*z/2. ??? todo check calculus and would it break old game content.
-			//let partOfGradientFromParabola = positionDiff/2*this.ps; //TODO verify this /2 is correct (vs /4 or *2 or sqrt2, etc, or just leave it as is): divide by 2 like potentialenergy of stack of z tall mass is z*z/2. ???
-			this.gr += partOfGradientFromParabola; //FIXME? this could be done as loss/poten/potentialEnergy instead of gr/gradient, but that would make it depend on perturbing multiple world states which might involve this Var in things outside this Var, so gr/gradient is maybe the best way to do it.
-			//this.poten += this.ps*positionDiff*positionDiff;
-		}
-		/*if(Var.opt.oneBitPerDimGradient){ //FIXME this is outside the Var script, is part of Bellsack script, so shouldnt be here.
-			if(this.gr < 0) this.gr = -Var.opt.oneBitPerDimGradientVal;
-			if(this.gr > 0) this.gr = Var.opt.oneBitPerDimGradientVal;
-			//3 possible values
-		}*/
-		let nextP = this.p + dt*(this.v+this.dp-this.gp*this.gr);
-		if(this.mn <= this.mx){
-			nextP = Math.max(this.mn, Math.min(nextP, this.mx)); //truncate into range
-		}
-		let nextV = (this.v+dt*this.accelMul*(this.dv-this.gr))*Math.exp(-dt*this.kv);
-		//let nextV = 0; //FIXME
-		
-		
-		//let changePAmount = Math.abs(this.p-nextP);
-		//if(changePAmount > 100 && this.ob==cShapedGob){ //FIXME remove this
-		//	console.log('Var '+this.path()+' changePAmount='+changePAmount);
-		//}
-		
-		this.p = nextP;
-		this.v = nextV;
-	}
-	//this.kv = this.dp = this.dv = this.gr = this.poten = 0;
-	this.kv = this.cv+this.vv; //this.kv = this.cv; //cv is base kv. velocity decay per second continuously. See .vv field added (timeVelocity for sparse game worlds to make velocity reach 0 so dont have to simulate them and do so for things far away, make sure cv, vv, and kv are always nonnegative, different than timeSpeedOfVar func in Bellsack).
-	this.dp = this.dv = this.poten = 0; //OLD: leave this.gr as is, since its not a sum, is just set all at once in one of the doPhysics funcs.
-	this.prevGr = this.gr; //for debugging. has no effect on physics. previous gradient.
-	this.gr = 0; //cuz in blobMonstersGame gr was set in doPhysicsA, but here we dont have that func.
-	this.mn = -Infinity;
-	this.mx = Infinity;
-	//leave this.pr and this.ps (spring) as they are, which are inputs only, not moved by gradient.
-	
-	//If you change this.dp dv kv mn mx etc, call this.makeDirty() to schedule it for events as in aVar.listen(listener).
+	return this.k.nextState(dt);
 };
 
 //getParamNames((a/*2 3 4*/, b/*5 6*/, c)=>(a+b)) returns [['a',2,3,4],['b',5,6],['c']].
@@ -2446,7 +2899,8 @@ Var.prototype.fieldGetter = function(field){
 Var.prototype.fieldSetter = function(field){
 	//FIXME throw if field starts with a capital letter cuz thats child
 	const thisVar = this;
-	return val=>(thisVar[field] = val);
+	const writable=field==='p'?'pp':field==='v'?'vv':field;
+	return val=>(thisVar[writable] = val);
 };
 
 /*This makes (the next version of todo) the editor at the top left appear with input type=range sliders
@@ -2886,7 +3340,7 @@ CheckboxVarEditor.prototype.putInDom = function(dom){
 	this.dom = dom;
 	const chk = document.getElementById(this.idPrefix+'_chk');
 	let domListener = function(){
-		thisEditor.bo.p = chk.checked ? 1 : 0;
+		thisEditor.bo.pp = chk.checked ? 1 : 0;
 		console.log('CheckboxVarEditor '+thisEditor.bo.path()+'.p = '+thisEditor.bo.p);
 	};
 	chk.addEventListener('input', domListener);
@@ -2925,188 +3379,7 @@ CheckboxVarEditor.prototype.deleteDom = StringViewer.prototype.deleteDom = Sigmo
 
 
 
-//https://raw.githubusercontent.com/benrayfield/jsutils/master/src/sha256.js
-var sha256 = function(bytesIn){
-	//var t = typeof bytesIn;
-	//if(t != 'Uint8Array') throw 'Expected Uint8Array but got a '+t; //this check wont work because its like a map of index to byte
-	
-	var chunks = Math.floor((bytesIn.byteLength+9+63)/64); //512 bit each
-	
-	//Copy bytesIn[] into b[], then pad bit1, then pad bit0s,
-	//then append int64 bit length, finishing the last block of 512 bits.
-	//byte b[] = new byte[chunks*64];
-	var b = new Uint8Array(chunks*64);
-	
-	//System.arraycopy(bytesIn, 0, b, 0, bytesIn.byteLength);
-	b.set(bytesIn, 0);
-	
-	b[bytesIn.byteLength] = 0x80;
-	
-	//long bitLenTemp = bytesIn.byteLength*8;
-	var bitLenTemp = bytesIn.byteLength*8; //in js, this has float64 precision, which is more than enough for Uint8Array size
-	for(var i=7; i>=0; i--){
-		b[b.byteLength-8+i] = bitLenTemp&0xff;
-		bitLenTemp >>>= 8;
-	}
-	
-	//log('b as hex = '+bitfuncs.uint8ArrayToHex(b));
-	
-	
-	var a = new Uint32Array(136);
-	//"first 32 bits of the fractional parts of the cube roots of the first 64 primes 2..311"
-	a[0]=0x428a2f98;
-	a[1]=0x71374491;
-	a[2]=0xb5c0fbcf;
-	a[3]=0xe9b5dba5;
-	a[4]=0x3956c25b;
-	a[5]=0x59f111f1;
-	a[6]=0x923f82a4;
-	a[7]=0xab1c5ed5;
-	a[8]=0xd807aa98;
-	a[9]=0x12835b01;
-	a[10]=0x243185be;
-	a[11]=0x550c7dc3;
-	a[12]=0x72be5d74;
-	a[13]=0x80deb1fe;
-	a[14]=0x9bdc06a7;
-	a[15]=0xc19bf174;
-	a[16]=0xe49b69c1;
-	a[17]=0xefbe4786;
-	a[18]=0x0fc19dc6;
-	a[19]=0x240ca1cc;
-	a[20]=0x2de92c6f;
-	a[21]=0x4a7484aa;
-	a[22]=0x5cb0a9dc;
-	a[23]=0x76f988da;
-	a[24]=0x983e5152;
-	a[25]=0xa831c66d;
-	a[26]=0xb00327c8;
-	a[27]=0xbf597fc7;
-	a[28]=0xc6e00bf3;
-	a[29]=0xd5a79147;
-	a[30]=0x06ca6351;
-	a[31]=0x14292967;
-	a[32]=0x27b70a85;
-	a[33]=0x2e1b2138;
-	a[34]=0x4d2c6dfc;
-	a[35]=0x53380d13;
-	a[36]=0x650a7354;
-	a[37]=0x766a0abb;
-	a[38]=0x81c2c92e;
-	a[39]=0x92722c85;
-	a[40]=0xa2bfe8a1;
-	a[41]=0xa81a664b;
-	a[42]=0xc24b8b70;
-	a[43]=0xc76c51a3;
-	a[44]=0xd192e819;
-	a[45]=0xd6990624;
-	a[46]=0xf40e3585;
-	a[47]=0x106aa070;
-	a[48]=0x19a4c116;
-	a[49]=0x1e376c08;
-	a[50]=0x2748774c;
-	a[51]=0x34b0bcb5;
-	a[52]=0x391c0cb3;
-	a[53]=0x4ed8aa4a;
-	a[54]=0x5b9cca4f;
-	a[55]=0x682e6ff3;
-	a[56]=0x748f82ee;
-	a[57]=0x78a5636f;
-	a[58]=0x84c87814;
-	a[59]=0x8cc70208;
-	a[60]=0x90befffa;
-	a[61]=0xa4506ceb;
-	a[62]=0xbef9a3f7;
-	a[63]=0xc67178f2;
-	//h0-h7 "first 32 bits of the fractional parts of the square roots of the first 8 primes 2..19"
-	a[64]=0x6a09e667;
-	a[65]=0xbb67ae85;
-	a[66]=0x3c6ef372;
-	a[67]=0xa54ff53a;
-	a[68]=0x510e527f;
-	a[69]=0x9b05688c;
-	a[70]=0x1f83d9ab;
-	a[71]=0x5be0cd19;
-	//a[72..135] are the size 64 w array of ints
-	for(var chunk=0; chunk<chunks; chunk++){
-		var bOffset = chunk<<6;
-		//copy chunk into first 16 words w[0..15] of the message schedule array
-		for(var i=0; i<16; i++){
-			//Get 4 bytes from b[]
-			var o = bOffset+(i<<2);
-			a[72+i] = ((b[o]&0xff)<<24) | ((b[o+1]&0xff)<<16) | ((b[o+2]&0xff)<<8) | (b[o+3]&0xff);
-		}
-		//Extend the first 16 words into the remaining 48 words w[16..63] of the message schedule array:
-		for(var i=16; i<64; i++){
-			//s0 := (w[i-15] rightrotate 7) xor (w[i-15] rightrotate 18) xor (w[i-15] rightshift 3)
-			//s1 := (w[i-2] rightrotate 17) xor (w[i-2] rightrotate 19) xor (w[i-2] rightshift 10)
-			//w[i] := w[i-16] + s0 + w[i-7] + s1
-			var wim15 = a[72+i-15];
-			var s0 = ((wim15>>>7)|(wim15<<25)) ^ ((wim15>>>18)|(wim15<<14)) ^ (wim15>>>3);
-			var wim2 = a[72+i-2];
-			var s1 = ((wim2>>>17)|(wim2<<15)) ^ ((wim2>>>19)|(wim2<<13)) ^ (wim2>>>10);
-			a[72+i] = a[72+i-16] + s0 + a[72+i-7] + s1;
-		}
-		var A = a[64];
-		var B = a[65];
-		var C = a[66];
-		var D = a[67];
-		var E = a[68];
-		var F = a[69];
-		var G = a[70];
-		var H = a[71];
-		for(var i=0; i<64; i++){
-			/* S1 := (e rightrotate 6) xor (e rightrotate 11) xor (e rightrotate 25)
-			ch := (e and f) xor ((not e) and g)
-			temp1 := h + S1 + ch + k[i] + w[i]
-			S0 := (a rightrotate 2) xor (a rightrotate 13) xor (a rightrotate 22)
-			maj := (a and b) xor (a and c) xor (b and c)
-			temp2 := S0 + maj
-			h := g
-			g := f
-			f := e
-			e := d + temp1
-			d := c
-			c := b
-			b := a
-			a := temp1 + temp2
-			*/
-			var s1 = ((E>>>6)|(E<<26)) ^ ((E>>>11)|(E<<21)) ^ ((E>>>25)|(E<<7));
-			var ch = (E&F) ^ ((~E)&G);
-			var temp1 = H + s1 + ch + a[i] + a[72+i];
-			var s0 = ((A>>>2)|(A<<30)) ^ ((A>>>13)|(A<<19)) ^ ((A>>>22)|(A<<10));
-			var maj = (A&B) ^ (A&C) ^ (B&C);
-			var temp2 = s0 + maj;
-			H = G;
-			G = F;
-			F = E;
-			E = D + temp1;
-			D = C;
-			C = B;
-			B = A;
-			A = temp1 + temp2;
-		}
-		a[64] += A;
-		a[65] += B;
-		a[66] += C;
-		a[67] += D;
-		a[68] += E;
-		a[69] += F;
-		a[70] += G;
-		a[71] += H;
-	}
-	//RETURN h0..h7 = a[64..71]
-	//byte ret[] = new byte[32];
-	var ret = new Uint8Array(32);
-	for(var i=0; i<8; i++){
-		var ah = a[64+i];
-		ret[i*4] = (ah>>>24)&0xff;
-		ret[i*4+1] = (ah>>>16)&0xff;
-		ret[i*4+2] = (ah>>>8)&0xff;
-		ret[i*4+3] = ah&0xff;
-	}
-	return ret;
-};
+
 
 //this uses js digits. i prefer dvBase64Digits cuz they are all valid in js var names and are in ascending order.
 //dagball.bytesToBase64 = bytes=>btoa(String.fromCharCode.apply(null, bytes)); //returns string
@@ -3273,19 +3546,16 @@ var byteHasChilds = byt=>(QFORK <= byt);
 //var hasChilds = (bytes, offset)=>byteHasChilds(bytes[offset]);
 
 var hashStringToHex = function(str){ //sha256, 64 chars. not the usual sha252 of 42 chars. This was used in earlier code. I dont really need it anymore. TODO remove?
-	return bytesToHex(sha256(stringToBytes(str)));
+	return bytesToHex(Hash.sha256(Unicode.stringToBytes(str)));
 };
 var hashBytesToBase64 = function(bytes){ //Uint8Array. sha252. 42 chars. drops last 4 bits so if you actually use 256 bits somewhere else such as ed25519 pubkey it doesnt think its a hash id.
-	return bytesToBase64(sha256(bytes)).substring(0,hashLenChars);
+	return bytesToBase64(Hash.sha256(bytes)).substring(0,hashLenChars);
 };
 var hashStringToBase64 = function(str){ //42 base64 chars. sha252.
-	//return dagball.bytesToBase64(sha256(stringToBytes(str))); //fixme remove === padding at end.
-	return hashBytesToBase64(stringToBytes(str));
+	//return dagball.bytesToBase64(Hash.sha256(Unicode.stringToBytes(str))); //fixme remove === padding at end.
+	return hashBytesToBase64(Unicode.stringToBytes(str));
 };
-var utf8TextEncoder = new TextEncoder('utf-8');
-var utf8TextDecoder = new TextDecoder('utf-8');
-var stringToBytes = function(s){ return utf8TextEncoder.encode(s); };
-var bytesToString = function(bytes){ return utf8TextDecoder.decode(bytes); };
+
 var hexDigits = '0123456789abcdef'.split('');
 var mapOfHexDigitToInt = {}; //vals are 0 to 15. filled in boot.
 var mapOfDoubleHexDigitsToInt = {}; //vals are 0 to 255. filled in boot.
@@ -3371,35 +3641,10 @@ var getOrCreateVarset = vars=>{
 	return ret;
 };
 
-class EdJoint{
-	constructor(varsetOrVars){
-		let varset;
-		if(varsetOrVars instanceof Varset){
-			varset = varsetOrVars;
-		}else{
-			let list = Array.isArray(varsetOrVars) ? varsetOrVars : [varsetOrVars];
-			list = Array.from(new Set(list)).sort(varComparator);
-			varset = getOrCreateVarset(list);
-		}
-		this.vars = varset;
-		this.varset = varset;
-	}
-	has(vr){
-		return this.vars.has(vr);
-	}
-	containsAll(varsetOrList){
-		return this.vars.containsAll(varsetOrList);
-	}
-	toString(){
-		return 'EdJoint('+this.vars.toString()+')';
-	}
-}
-
 //const V = window.V = new Var(null, 'V'); //var Var = function(optionalParentVar, optionalName, optionalBig, optionalGob)
 
-const V = window.V = new Var(null, 'v'); //2025-10-30 renaming V to v as root. See 'ns.' and 'v.' prefixes in Var.prototype.path() and isVarLit and isVarPath.
-VarVM.rootV = V;
-console.log('Var.js, window.V.path() = '+window.V.path());
+const v=window.v=new Var(null,'v');
+var q=window.q=v;
 
 //VarjsRedesignY2027M7D25:
 //Manual tests for Var.js segment/path/hash/base64/loadMap/touch behavior.
@@ -3416,8 +3661,8 @@ var testVarJ = function(){
 	let pass = name=>console.log('testVarJ '+name+' passed');
 
 	let vr = q.O1$VarjsTestWorkspace.VarJTest;
-	vr.p = 10;
-	vr.v = 20;
+	vr.pp = 10;
+	vr.vv = 20;
 	vr.j = 0;
 	vr.t = 30;
 	vr.tp = vr.p;
@@ -3454,7 +3699,7 @@ var testVarJ = function(){
 	assertEq(vr.j,unchangedJ,'unchanged p/v does not addJ');
 	assertEq(vr.t,unchangedT,'unchanged p/v does not change t');
 
-	vr.p = 11;
+	vr.pp = 11;
 	vr.touchIfTpv({addJ:9});
 	assertEq(vr.j,unchangedJ+9,'changed p causes requested addJ');
 	assertEq(vr.t,unchangedT,'j-only touchIfTpv does not change t');
@@ -3496,18 +3741,60 @@ var testVarJ = function(){
 	let parentJ = parent.j;
 	let childJ = child.j;
 	let grandchildJ = grandchild.j;
-	child.p++;
+	child.pp++;
 	parent.touchIfTpvRecursive({addJ:4});
 	assertEq(parent.j,parentJ,'recursive polling leaves unchanged parent j');
 	assertEq(child.j,childJ+4,'recursive polling addsJ to changed child');
 	assertEq(grandchild.j,grandchildJ,'recursive polling leaves unchanged grandchild j');
 	pass('touchIfTpvRecursive');
 
+	let mapSource = q.O1$VarjsTestWorkspace.VarJMapSource;
+	mapSource.pp = 31;
+	mapSource.vv = 32;
+	mapSource.j = 33;
+	mapSource.t = 34;
+	let mapWithT = mapSource.toMap();
+	let mapWithoutT = mapSource.toMap({excludeT:true});
+	assertEq(mapWithT.j,33,'toMap includes j');
+	assertEq(mapWithT.t,34,'toMap includes t by default');
+	assertEq(mapWithoutT.j,33,'excludeT still includes j');
+	assert(!('t' in mapWithoutT),'excludeT omits t');
+	pass('jMapSerialization');
+
+	let loadTarget = q.O1$VarjsTestWorkspace.VarJLoadTarget;
+	loadTarget.pp = 1;
+	loadTarget.vv = 2;
+	loadTarget.j = 7;
+	loadTarget.t = 90;
+	loadTarget.tp = loadTarget.p;
+	loadTarget.tv = loadTarget.v;
+	loadTarget.loadMap({p:3,v:4,j:8,t:1},{keepHighestJ:true,mapWinsEqualJIfLocalClean:true});
+	assertEq(loadTarget.p,3,'higher j wins even with lower incoming t');
+	assertEq(loadTarget.j,8,'higher incoming j is stored');
+	assertEq(loadTarget.t,90,'highest-j load leaves local t unchanged');
+	loadTarget.loadMap({p:5,v:6,j:7,t:1000},{keepHighestJ:true,mapWinsEqualJIfLocalClean:true});
+	assertEq(loadTarget.p,3,'lower j loses even with higher incoming t');
+	pass('loadMapHighestJ');
+
+	loadTarget.loadMap({p:7,v:8,j:8},{keepHighestJ:true,mapWinsEqualJIfLocalClean:true});
+	assertEq(loadTarget.p,7,'server map wins equal j while local p/v is clean');
+	loadTarget.pp = 9;
+	loadTarget.loadMap({p:10,v:11,j:8},{keepHighestJ:true,mapWinsEqualJIfLocalClean:true});
+	assertEq(loadTarget.p,9,'dirty local p/v survives an equal-j response');
+	pass('equalJUsesLocalCleanRule');
+
+	let copySource = q.O1$VarjsTestWorkspace.VarJCopySource;
+	let copyTarget = q.O1$VarjsTestWorkspace.VarJCopyTarget;
+	copySource.j = 123;
+	copyTarget.copyLocalFrom(copySource);
+	assertEq(copyTarget.j,123,'copyLocalFrom copies j');
+	pass('copyLocalFromJ');
+
 	let bestParent = q.O1$VarjsTestWorkspace.VarJBestTieBreakerByJElseT;
 	let higherT = bestParent.HigherT;
 	let higherJ = bestParent.HigherJ;
-	higherT.p = 1;
-	higherJ.p = 1;
+	higherT.pp = 1;
+	higherJ.pp = 1;
 	higherT.t = 20;
 	higherJ.t = 10;
 	higherT.j = 5;
@@ -3526,6 +3813,44 @@ var testVarJ = function(){
 	}
 
 	console.log('Ending testVarJ(), all tests passed.');
+};
+
+//CommentByCodex2026-12-10[ Named members share one k immediately, not a later merge pass. ]
+VarVM.fieldDefaults={p:0,v:0,j:0,t:0,pr:0,ps:0,cv:0,ts:1,gp:DefaultGp,
+	ep:DefaultEpsilon,am:1,ej:'_n',ea:0,mc:3e7,pt:false};
+
+var testVarjsEdjointMassSync = function(){
+	if(VarVM.nextStateRunning)throw new Error('Edjoint test needs an idle VarVM');
+	const oldDirt=VarVM.dirtHead,oldTemp=VarVM.tempHead;
+	VarVM.dirtHead=VarVM.tempHead=null;
+	const a=new Var(null,'v'),b=new Var(null,'v');
+	const eq=(actual,expected,label)=>{
+		if(actual!==expected)throw new Error('Edjoint test '+label+': '+actual+' !== '+expected);
+	};
+	try{
+		a.pp=2;a.vv=1;a.am=.5;a.gr=2;
+		b.pp=8;b.vv=4;b.am=.25;b.gr=3;
+		a.setEj('VarjsMassSync_l');b.setEj('VarjsMassSync_l');
+		eq(a.k,b.k,'one shared k');
+		eq(a.k,VarVM.edjoint('VarjsMassSync_l'),'canonical named k');
+		eq(a.p,6,'mass-weighted p');eq(b.v,3,'mass-weighted v');
+		eq(a.am,1/6,'combined inverse mass');eq(b.gr,5,'summed gradient');
+		a.gp=0;a.gr=0;a.mn=Math.max(a.mn,5);
+		eq(VarVM.dirtHead,a.k,'scalar setter queues shared k');
+		const original=Edjoint.prototype.nextState;
+		let updates=0;
+		try{
+			Edjoint.prototype.nextState=function(dt){if(this===a.k)updates++;return original.call(this,dt);};
+			VarVM.nextState(.25);
+		}finally{Edjoint.prototype.nextState=original;}
+		eq(updates,1,'one update per shared k');
+		eq(a.p,6.75,'one dt integration');eq(b.p,a.p,'p mirror');
+		eq(a.v,b.v,'v mirror');
+		console.log('testVarjsEdjointMassSync passed');
+	}finally{
+		VarVM.retireVar(a);VarVM.retireVar(b);
+		VarVM.dirtHead=oldDirt;VarVM.tempHead=oldTemp;
+	}
 };
 
 var testVarjs = function(){
@@ -3552,8 +3877,8 @@ var testVarjs = function(){
 
 	let vws = v.O1$VarjsTestWorkspace;
 	let qws = q.O1$VarjsTestWorkspace;
-	vws.p = 1;
-	qws.p = 1;
+	vws.pp = 1;
+	qws.pp = 1;
 
 	try{
 		let H41 = 'A'.repeat(41);
@@ -3569,7 +3894,7 @@ var testVarjs = function(){
 		assert(isVarHash('V$'+H42),'V$H42 is hash');
 		assert(isVarHash('Sak$'+H42),'Sak$H42 is hash');
 		assert(isVarHash('Json$'+H42),'Json$H42 is hash');
-		assert(isVarHash('_$'+H42),'_$H42 is hash');
+		assert(nameSyntax('_$'+H42)==='vag','underscore first chooses vag grammar');
 		assert(isVarHash('V$'+H42Dollar),'hash suffix may contain $ as dvBase64 char');
 		assert(!isVarHash('v$'+H42),'lowercase first prefix char rejected');
 		assert(!isVarHash('$'+H42),'empty prefix rejected');
@@ -3583,14 +3908,14 @@ var testVarjs = function(){
 
 		assert(isVarLit('Hello'),'Hello literal');
 		assert(isVarLit('Opt'),'Opt literal');
-		assert(isVarLit('_n20_n12_8_n19_12_18'),'underscore-start literal');
+		assert(nameSyntax('_n20_n12_8_n19_12_18')==='vag','underscore-start name grammar');
 		assert(isVarLit('G$short'),'G$short literal');
 		assert(isVarLit('Ed$'+H43),'Ed$H43 literal, not hash');
 		assert(!isVarLit('V$'+H42),'V$H42 not literal because hash-shaped');
 		assert(!isVarLit('Sak$'+H42),'Sak$H42 not literal because hash-shaped');
 		assert(!isVarLit('hello'),'lowercase bare not literal');
 		assert(!isVarLit('9Hello'),'digit-start not literal');
-		assert(!isVarLit('$Hello'),'dollar-start not literal');
+		assert(isVarLit('$Hello'),'dollar-start literal without numerical interpretation');
 		assert(!isVarLit('Hello World'),'space not literal');
 		assert(!isVarLit('Hello-World'),'- not literal');
 		assert(!isVarLit('A'.repeat(MaxLiteralNameLen+1)),'too-long literal rejected');
@@ -3645,7 +3970,7 @@ var testVarjs = function(){
 		let b64_255 = bytesToBase64(bytes255);
 		assertEq(b64_255[42],dvBase64Digits[(255&15)<<2],'last base64 char for 32 bytes has final 4 bits then 2 zero bits');
 
-		let old43 = bytesToBase64(sha256(stringToBytes('prefix-test')));
+		let old43 = bytesToBase64(Hash.sha256(Unicode.stringToBytes('prefix-test')));
 		let new42 = hashStringToBase64('prefix-test');
 		assertEq(old43.length,43,'old full sha256 base64 length');
 		assertEq(new42.length,42,'new sha252 hash length');
@@ -3710,8 +4035,8 @@ var testVarjs = function(){
 		assertEq(noT.ChildWithoutT.t,1,'loadMap missing t defaults to 1 on new child');
 
 		let newest = qws.KeepNewest;
-		newest.p = 10;
-		newest.v = 20;
+		newest.pp = 10;
+		newest.vv = 20;
 		newest.touch(100);
 		newest.loadMap({p:30,v:40,t:99}, {keepNewest:true});
 		assertEq(newest.p,10,'keepNewest rejects older p');
@@ -3723,12 +4048,12 @@ var testVarjs = function(){
 		pass('loadMapTime');
 
 		let touch = qws.TouchTest;
-		touch.p = 1;
-		touch.v = 2;
+		touch.pp = 1;
+		touch.vv = 2;
 		touch.touch(10);
 		touch.touchIfTpv();
 		assertEq(touch.t,10,'touchIfTpv unchanged keeps t');
-		touch.p = 3;
+		touch.pp = 3;
 		touch.touchIfTpv();
 		assert(touch.t > 10,'touchIfTpv changed p updates t');
 		assertEq(touch.tp,touch.p,'touchIfTpv updates tp');
@@ -3741,12 +4066,12 @@ var testVarjs = function(){
 		let previousBestTieBreakerByJElseT = VarVM.bestTieBreakerByJElseT;
 		try{
 			VarVM.bestTieBreakerByJElseT = false;
-			litA.p = 1;
-			litB.p = 1;
+			litA.pp = 1;
+			litB.pp = 1;
 			litA.t = 10;
 			litB.t = 11;
 			assert(lit.best() === litB,'Lit$ best picks highest t among same p');
-			litA.p = 2;
+			litA.pp = 2;
 			assert(lit.best() === litA,'Lit$ best picks highest p before t');
 		}finally{
 			VarVM.bestTieBreakerByJElseT = previousBestTieBreakerByJElseT;
@@ -3754,32 +4079,33 @@ var testVarjs = function(){
 		pass('quadCraftLitBest');
 
 		let qcBallX = vws.QuadCraft.Room1.Ball.B5.X;
-		qcBallX.p = 12.5;
-		qcBallX.v = -0.25;
+		qcBallX.pp = 12.5;
+		qcBallX.vv = -0.25;
 		qcBallX.touchIfTpv();
 		assertEnds(qcBallX.path(),'.QuadCraft.Room1.Ball.B5.X','QuadCraft-like ball path');
 		assert(qcBallX.t > 0,'QuadCraft-like touch time');
 		assert(isVarLit('Lit$_10_11'),'QuadCraft Lit$_10_11 literal');
-		assert(isVarLit('_n8_8'),'QuadCraft _n8_8 literal');
+		assert(nameSyntax('_n8_8')==='vag','underscore name grammar');
 		pass('quadCraftPaths');
 
 		let o1 = qws.O1$GraphNode.Node12;
 		let o2 = qws.O2$cw.Sak$ShortLiteral.Sak$InstanceShortLiteral;
-		o1.p = 1;
-		o2.p = 1;
+		o1.pp = 1;
+		o2.pp = 1;
 		assertEnds(o1.path(),'.O1$GraphNode.Node12','O1$ path');
 		assertEnds(o2.path(),'.O2$cw.Sak$ShortLiteral.Sak$InstanceShortLiteral','O2$ path');
 		pass('objectDepthNames');
 
 		testVarJ();
+		testVarjsEdjointMassSync();
 
-		vws.p = 0;
-		qws.p = 0;
+		vws.pp = 0;
+		qws.pp = 0;
 		console.log('Ending testVarjs(), all tests passed.');
 	}catch(e){
 		try{
-			vws.p = 0;
-			qws.p = 0;
+			vws.pp = 0;
+			qws.pp = 0;
 		}catch(e2){
 			console.error('testVarjs cleanup failed',e2);
 		}

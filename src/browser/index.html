@@ -1,13 +1,20 @@
 <!DOCTYPE html>
 <head>
 <meta charset="UTF-8"><title>QuadCraft</title>
+<script src="lib/Hash.js"></script>
+<script src="lib/Unicode.js"></script>
 <script src="lib/Var.js"></script>
+<script src="JsEvalCodexServer/JsEvalCodexServer.js"></script>
 </head>
 <body style="margin: 0; overflow: hidden; background: #111;">
 
 <input type="checkbox" id="displayTopStuff" onchange="let d=Dom('topStuff');let hide=d.style.display!='none';d.style.display=hide?'none':'block';resizeCanvas();" checked>
 <label for="displayTopStuff"><font color=white>displayTopStuff (push Esc)</font></label>
 <div id=topStuff style="visibility:visible">
+<div id="recentExperiments" style="color:white">
+	<b>Recent experiments:</b> Var.j decides network winners per exact Var. Local physics changes p/v without changing j. Ordinary network writes add q.Me.VarJumpRate (random 100-200), so the highest-rate browser tends to be physics master. Shooting and file loading add 1000. Var.t stays local; server tNet selects sparse response ranges.<br>
+	Optional JsEvalCodexServer to allow GPT to play and edit index.html on 1 or more browsers at once playing the game together and to edit code based on that playing and other js experiments live. See codexLive=1 or codexLive=2 in URLs for which browser is talking back to GPT.
+</div>
 <center style="color:white">
 	<br>
 	<font color=#00cc00>
@@ -55,12 +62,17 @@ fillGridByFunc(selq, 5, q=>{
 		<nobr>
 			<input type=button value="TomcatSparseSaveAndLoad_sparseTimes" onclick="tomcatSparseSaveAndLoad_sparseTimes();">
 			<label><input id="TomcatSparse_autoSync" type=checkbox value="auto tomcat sync (keeps clicking TomcatSparseSaveAndLoad_sparseTimes)">auto tomcat sync</label>
-			<span id="TomcatSparse_lastResponseTime">no tomcat response yet</span>
-			<br><span id="TomcatSparse_lastDrawTime">no draw yet</span>
+			<label style="color:#59dcff"><input type="checkbox" id="testSyncA" autocomplete="off" onchange="startSyncTest('A')">testSyncA</label>
+			<label style="color:#ff9966"><input type="checkbox" id="testSyncB" autocomplete="off" onchange="startSyncTest('B')">testSyncB</label>
+			<label>VarJumpRate <input id="VarJumpRateInput" type=number min=1 max=999 step=any style="width:75px" onchange="setLocalVarJumpRate(this.value);"></label>
+			<input type=button value="randomize VarJumpRate" onclick="randomizeLocalVarJumpRate();">
+			<br><span id="TomcatSparse_lastResponseTime">no tomcat response yet</span>
+			<span id="TomcatSparse_lastDrawTime">no draw yet</span>
+			<output id="syncReport" style="color:white;font:14px monospace"></output>
 		</nobr><br>
 		<input type=button value="TomcatSparseSaveAndLoad_allTimes" onclick="tomcatSparseSaveAndLoad_allTimes();">
 		
-		<input type=button value="V.touchIfTpvRecursive()" onclick="V.touchIfTpvRecursive();">
+		<input type=button value="v.touchIfTpvRecursive()" onclick="v.touchIfTpvRecursive();">
 		<input type=button value="useLastReceivedResponseTo_tomcatSparseSaveAndLoad()" onclick="useLastReceivedResponseTo_tomcatSparseSaveAndLoad();">
 		<div id=saveLoadDiv>
 			<input type=button value="TomcatSaveA" onclick="tomcatSave();">
@@ -173,9 +185,6 @@ var Game = null; //const Game = V.QuadCraft;
 //(would be V.Testnet in the new way, cant start with lowercase letter).
 //It auto creates childs when you say http://V.Quadcraft.Whatever.You.Want .
 
-var NS = null; //var Room = Game.Room1; //var Room = null; //var Room = Game.Room1;
-var q = null; //same as NS. v is root of Var tree. q is room. This is how its organized in some advanced uses of Var.js that include paths, but u dont technically have to use those names.
-var v = null; //same as V.
 //put balls here like Ball.B500.X.p is the x position
 //of V.Quadcraft.Room1.Ball.B500, and similarly .Y and .Z
 //and whatever other vars you want to put in a ball.
@@ -184,6 +193,23 @@ var Ball = null; //var Ball = NS.Ball;
 //options go here. just write any Opt.AnyOption567.p or Opt.AnyOption567.v etc and it exists
 //and will get auto synced with the V/Var tree.
 var Opt = null; //var Opt = NS.Opt;
+
+//Browser-local and excluded from network sync and saved files.
+//Ordinary network writes add this to Var.j once per completed outgoing sync.
+var localVarJumpRate = 100+Math.random()*100;
+
+var setLocalVarJumpRate = value=>{
+	let rate = Number(value);
+	if(!Number.isFinite(rate) || rate<=0 || 1000<=rate){
+		throw new Error('VarJumpRate must be finite, above 0, and below the force-write jump of 1000.');
+	}
+	localVarJumpRate = rate;
+	if(q!=null) q.Me.VarJumpRate.pp = rate;
+	let input = Dom('VarJumpRateInput');
+	if(input!=null) input.value = rate;
+};
+
+var randomizeLocalVarJumpRate = ()=>setLocalVarJumpRate(100+Math.random()*100);
 
 const ballRadius = 1;
 
@@ -207,12 +233,15 @@ var goToRoomFromInput = ()=>{
 
 //reset the V/Var tree and pointers into it and defaults
 var resetVars = ()=>{
-	V.clear(); //built into Var.js
-	Game = V.QuadCraft;
-	v = V;
-	q = NS = Game[roomNameFromUrl()];
-	Ball = NS.Ball;
-	Opt = NS.Opt;
+	syncTest=null;
+	showSyncRole(null);
+	Dom('syncReport').textContent='';
+	v.clear(); //built into Var.js
+	Game = v.QuadCraft;
+	VarVM.setQ(Game[roomNameFromUrl()]);
+	Ball = q.Ball;
+	Opt = q.Opt;
+	q.Me.VarJumpRate.pp = localVarJumpRate;
 	
 	//Do NOT use .if0 cuz it doesnt always replace it when load
 	//a new game level, cuz it was not 0. V.clear() may be buggy?
@@ -222,86 +251,86 @@ var resetVars = ()=>{
 	//FIXME what if you wanted gravity to be 0/off?
 	//Opt.GravityY.if0(-2.3);
 	//Opt.GravityY.p = -.6;
-	Opt.GravityY.p = -.3;
+	Opt.GravityY.pp = -.3;
 	//Opt.GravityY.if0(-.1);
 	//Opt.GravityY.if0(-.02);
 	//Opt.GravityY.if0(-.01);
 
 	//just rollball-rollball, not rollball-CCPBallGrid.
 	//Opt.BallBounceForce.if0(.3);
-	Opt.BallBounceForce.p = .8;
+	Opt.BallBounceForce.pp = .8;
 	//Opt.BallBounceForce.if0(3.3);
 	//Opt.BallBounceForce.if0(23.3);
 
-	Opt.NewBallExtraDownAccel.p = 5;
+	Opt.NewBallExtraDownAccel.pp = 5;
 	//Opt.NewBallExtraDownAccel.if0(20);
 
 	//Opt.DeleteBallsIfLowerThanY.p = -50;
-	Opt.DeleteBallsIfLowerThanY.p = -1000; //2026-3-6 switching to Opt.MaxRollBalls so newOrExistingBallAtXYZ moves the lowest ball to where the new ball goes if theres too many balls
+	Opt.DeleteBallsIfLowerThanY.pp = -1000; //2026-3-6 switching to Opt.MaxRollBalls so newOrExistingBallAtXYZ moves the lowest ball to where the new ball goes if theres too many balls
 
 	//This in theory should fix the balls going inside CCPBallGrid shapes, crossing their surface.
 	//Opt.RepelBallsUsingPenetrationDepth_mul.p = 1; //FIXME
 	//Opt.RepelBallsUsingPenetrationDepth_mul.p = 0; //FIXME
-	Opt.RepelBallsUsingPenetrationDepth_mul.p = 1.2; //FIXME
+	Opt.RepelBallsUsingPenetrationDepth_mul.pp = 1.2; //FIXME
 	//Opt.RepelBallsUsingPenetrationDepth_mul.if0(100); //FIXME
 	//Opt.RepelBallsUsingPenetrationDepth_mul.if0(300); //FIXME
 	//Opt.RepelBallsUsingPenetrationDepth_mul.if0(2500); //FIXME
 	//Opt.RepelBallsUsingPenetrationDepth_mul.p = 2500; //FIXME
 	
-	Opt.RepelRollallsAgainstCCPSurfaceBalls_mul.p = 1;
+	Opt.RepelRollallsAgainstCCPSurfaceBalls_mul.pp = 1;
 	
 	//dead zone like in a joystick, cuz it measures from the nearest empty ccp slot
 	//Opt.PenetrationDepthDeadZone.p = .6*ballRadius;
 	//Opt.PenetrationDepthDeadZone.p = 1.2*ballRadius;
 	//Opt.PenetrationDepthDeadZone.p = 1.3*ballRadius;
 	//Opt.PenetrationDepthDeadZone.p = 1*ballRadius;
-	Opt.PenetrationDepthDeadZone.p = 1.25*ballRadius;
+	Opt.PenetrationDepthDeadZone.pp = 1.25*ballRadius;
 	//Opt.PenetrationDepthDeadZone.p = 5*ballRadius;
 
 	//Opt.AddToDepthOfCircleOutline.if0(0);
 	//Opt.AddToDepthOfCircleOutline.if0(-1000); //display in front. or does that cut it off cuz behind camera?
-	Opt.AddToDepthOfCircleOutline.p = -.01; //slightly in front, so ball at same position as it doesnt cover it up
+	Opt.AddToDepthOfCircleOutline.pp = -.01; //slightly in front, so ball at same position as it doesnt cover it up
 
 	//Opt.Cursor3dDistanceInFrontOfCam.if0(5); //for testing with holdTestBallInFrontOfCam checkbox checked
-	Opt.Cursor3dDistanceInFrontOfCam.p = 35; //normal
+	Opt.Cursor3dDistanceInFrontOfCam.pp = 35; //normal
 	
 	//Opt.BallCreateInterval.if0(.03);
 	//Opt.BallCreateInterval.p = 1;
-	Opt.BallCreateInterval.p = .1; //normal
+	Opt.BallCreateInterval.pp = .1; //normal
 	//Opt.BallCreateInterval.p = 1; //test
 	//Opt.BallCreateInterval.p = .4;
 	//Opt.BallShootSpeed.p = 35;
 	//Opt.BallShootSpeed.p = 25;
-	Opt.BallShootSpeed.p = 125;
-	Opt.BallShootInterval.p = .1;
+	Opt.BallShootSpeed.pp = 125;
+	Opt.BallShootInterval.pp = .1;
 	
-	Opt.PhysicsCyclesPerVideoFrame.p = 1; //Opt.PhysicsCyclesPerVideoFrame.if0(1); //must be at least 1 and an integer
+	Opt.PhysicsCyclesPerVideoFrame.pp = 1; //Opt.PhysicsCyclesPerVideoFrame.if0(1); //must be at least 1 and an integer
 	//Opt.PhysicsCyclesPerVideoFrame.if0(4);
 	//Opt.PhysicsCyclesPerVideoFrame.p = 10;
 	//Opt.PhysicsCyclesPerVideoFrame.if0(50);
 
 	//Opt.IsHitHardOtherBall_howManyRadiusIsTooMuchOverlap.if0(.01);
 	//Opt.IsHitHardOtherBall_howManyRadiusIsTooMuchOverlap.if0(.2);
-	Opt.IsHitHardOtherBall_howManyRadiusIsTooMuchOverlap.p = .6;
+	Opt.IsHitHardOtherBall_howManyRadiusIsTooMuchOverlap.pp = .6;
 	//Opt.IsHitHardOtherBall_howManyRadiusIsTooMuchOverlap.if0(1);
 	//Opt.IsHitHardOtherBall_howManyRadiusIsTooMuchOverlap.if0(1.5); //FIXME why isnt this enuf? is IsHitHardOtherBall_howManyRadiusIsTooMuchOverlap buggy? 2 should be max possible overlap but at 1.5 I see them turning red with a slight touch.
 	
-	Opt.LogCreateAndDeleteBalls.p = 0; //0 no 1 yes
+	Opt.LogCreateAndDeleteBalls.pp = 0; //0 no 1 yes
 	
-	Opt.MaxRollBalls.p = 100; //normal
+	Opt.MaxRollBalls.pp = 100; //normal
 	//Opt.MaxRollBalls.p = 5; //test
 
-	Opt.IsLogDirections.p = 0;
+	Opt.IsLogDirections.pp = 0;
 	//Opt.IsLogDirections.p = 1;
 
-	Opt.IsLogTomcatSaveAndLoadDetail.p = 0; //normal
+	Opt.IsLogTomcatSaveAndLoadDetail.pp = 0; //normal
 	//Opt.IsLogTomcatSaveAndLoadDetail.p = 1; //test
 
-	Opt.IsLog_useLastReceivedResponseTo_tomcatSparseSaveAndLoad.p = 0;
+	Opt.IsLog_useLastReceivedResponseTo_tomcatSparseSaveAndLoad.pp = 0;
 
-	Opt.IsLogCcpRebuildSurface.p = 0;
+	Opt.IsLogCcpRebuildSurface.pp = 0;
 
-	Opt.IsLogPaint.p = 0;
+	Opt.IsLogPaint.pp = 0;
 
 
 };
@@ -986,8 +1015,8 @@ class CCPBallGrid {
 					for (const q of r.surf) retList.push(q);
 				}
 			}*/
-			for (const litName in NS.CCP.pu){
-				const lit = NS.CCP.pu[litName];
+			for (const litName in q.CCP.pu){
+				const lit = q.CCP.pu[litName];
 				if (!lit) continue;
 
 				const best = lit.best(); //newest value
@@ -1018,9 +1047,9 @@ class CCPBallGrid {
 					}
 				}
 			}*/
-			for(const litName in NS.CCP.pu){
+			for(const litName in q.CCP.pu){
 				//FIXME this is display
-				const lit = NS.CCP.pu[litName];
+				const lit = q.CCP.pu[litName];
 				if (!lit) continue;
 
 				const best = lit.best();
@@ -1078,7 +1107,7 @@ class CCPBallGrid {
 		//console.log('_get start');
 		let key = this._key(i, j);
 		//const lit = NS.CCP[key];
-		const lit = NS.CCP.pu[key]; //undefined or the Var if it exists
+		const lit = q.CCP.pu[key]; //undefined or the Var if it exists
 		if(!lit) return []; //Avoid creating alot of empty Var's
 		
 		//console.log('NS.CCP.allVars()='+NS.CCP.allVars()); //todo remove this test
@@ -1103,7 +1132,7 @@ class CCPBallGrid {
 	}
 	_set(i, j, arr){
 		let key = this._key(i, j);
-		const lit = NS.CCP[this._key(i, j)];
+		const lit = q.CCP[this._key(i, j)];
 
 		/*gpt wrote this. deletions are normally done by setting .p to 0 but thats incomplete,
 		and it could interfere with sharing such deletions, so just store it as an empty list value.
@@ -1126,7 +1155,8 @@ class CCPBallGrid {
 
 		// Activate this one as the best (current) value
 		child.setBest();
-		child.up.delEmpties(); //other than child which is child.up.best()
+		if(syncTest) delUnpublishedCcpRanges(lit);
+		else child.up.delEmpties(); //other than child which is child.up.best()
 		/*
 		Too much empties 2025-10-28:
 		I started over in an empty world. clicked a tool. painted 1 time with it. This "_0_10":{"p":1,"v":0,"t":1761685096.4121} is the one that correctly remains, is the only one with p:1. the others were the partial steps toward it. CCP":{ "p":0,"v":0,"pu":{"Lit$_11_11":{"p":0,"v":0,"pu":{"_0_1":{"p":0,"v":0,"t":1761685096.4108},"_0_1_1_2":{"p":0,"v":0,"t":1761685096.411},"_0_2":{"p":0,"v":0,"t":1761685096.4110003},"_0_2_2_3":{"p":0,"v":0,"t":1761685096.4111001},"_0_3":{"p":0,"v":0,"t":1761685096.4111004},"_0_3_3_4":{"p":0,"v":0,"t":1761685096.4112},"_0_4":{"p":0,"v":0,"t":1761685096.4113002},"_0_4_4_5":{"p":0,"v":0,"t":1761685096.4113004},"_0_5":{"p":0,"v":0,"t":1761685096.4113007},"_0_5_5_6":{"p":0,"v":0,"t":1761685096.4113998},"_0_6":{"p":0,"v":0,"t":1761685096.4114},"_0_6_6_7":{"p":0,"v":0,"t":1761685096.4116},"_0_7":{"p":0,"v":0,"t":1761685096.4116004},"_0_7_7_8":{"p":0,"v":0,"t":1761685096.4116006},"_0_8":{"p":0,"v":0,"t":1761685096.4117},"_0_8_8_9":{"p":0,"v":0,"t":1761685096.4119},"_0_9":{"p":0,"v":0,"t":1761685096.4119003},"_0_9_9_10":{"p":0,"v":0,"t":1761685096.412},"_0_10":{"p":1,"v":0,"t":1761685096.4121}}}} }
@@ -1141,7 +1171,7 @@ class CCPBallGrid {
 	//only for if it gets out of sync, like in LoadMap.
 	rebuildSurface(){
 		if(Opt.IsLogCcpRebuildSurface.p) console.log('ccp.rebuildSurface()');
-		for(const litKey in NS.CCP.pu){
+		for(const litKey in q.CCP.pu){
 			//without this loop (todo not working yet 2025-11-5-955a),
 			//it waits for a rollball to touch near a connected volume
 			//(by 12 adjacent balls, its reachable) before displaying, after quickload etc.
@@ -1436,7 +1466,8 @@ class CCPBallGrid {
 		//maxPoten = 0; //FIXME this turns off collisions between CCPBallGrid surface balls and rollballs, experimentally
 		maxPoten *= Opt.RepelRollallsAgainstCCPSurfaceBalls_mul.p;
 		
-		if(Opt.RepelBallsUsingPenetrationDepth_mul.p){
+		// The nearest-empty search can push shots in open space. Keep direct collisions in the demo.
+		if(!isDemoBall(rollball) && Opt.RepelBallsUsingPenetrationDepth_mul.p){
 			/* ---------- extra loss factor based on nearest empty slot ---------- */
 			let potenFromCcpPenetration = 0;
 			let [ex, ey, ez] = this.nearestEmptyXYZ(x, y, z);   // new helper
@@ -1451,7 +1482,7 @@ class CCPBallGrid {
 			maxPoten += potenFromCcpPenetration;
 		}
 		
-		rollball.IsHitCCP.p = maxPoten ? 1 : 0; //for debug graphics, to change rollball's color when it hits CCP
+		rollball.IsHitCCP.pp = maxPoten ? 1 : 0; //for debug graphics, to change rollball's color when it hits CCP
 		return maxPoten;
 	}
 
@@ -1555,7 +1586,7 @@ class CCPBallGrid {
 	
 	clear(){
 		//this.cols doesnt exist anymore: this.cols.clear();
-		NS.CCP.clear(); //built into Var.js
+		q.CCP.clear(); //built into Var.js
 	}
 	
 	//load 1 i_j list of state, alternating k0 k1 k0 k1...
@@ -3355,10 +3386,14 @@ var doGameLogic = (now,dt)=>{
 	}
 	let rollballs = getAllRollBalls(); //list of Var which each have .X .Y and .Z Var's.
 	for(let rb of rollballs){
-		rb.IsHitOtherBall.p = 0; //for color, unset this but set it to 1 in forAllCollidingBallPairs if hits
-		rb.IsHitHardOtherBall.p = 0; //for debug, if it overlaps in position too much, turn it red to show physics error.
-		rb.IsHitCCP.p = 0; //for color, unset this but set it to 1 in forAllCollidingBallPairs if hits
+		rb.IsHitOtherBall.pp = 0; //for color, unset this but set it to 1 in forAllCollidingBallPairs if hits
+		rb.IsHitHardOtherBall.pp = 0; //for debug, if it overlaps in position too much, turn it red to show physics error.
+		rb.IsHitCCP.pp = 0; //for color, unset this but set it to 1 in forAllCollidingBallPairs if hits
 		rb.Y.dv += Opt.GravityY.p; //dv is change in velocity per time aka accel
+		if(isDemoBall(rb)){
+			rb.Y.mn=-7;
+			if(rb.Y.p<=-7 && rb.Y.v<0) rb.Y.vv=0;
+		}
 		let neutralSample = potenOfRollball(rb);
 		for(let childName in rb.pu){ //ball.X ball.Y ball.Z etc
 		//for(let childName of ['X', 'Y', 'Z']){ //ball.X ball.Y ball.Z, NOT .Red .Green .Blue color. this broke something 2025-10-11 dont know why
@@ -3366,22 +3401,22 @@ var doGameLogic = (now,dt)=>{
 			child.pushEpsilon();
 			let perturbedSample = potenOfRollball(rb);
 			child.popEpsilon();
-			let derivative = (perturbedSample-neutralSample)/child.epsilon;
+			let derivative = (perturbedSample-neutralSample)/child.ep;
 			//add to gradient. Will adjust velocity by negative gradient in nextState(dt).
 			child.gr += derivative;
-			child.accelMul = 100; //FIXME
+			child.am = 100; //FIXME
 			//child.accelMul = 500; //FIXME
 		}
 	}
 	forAllCollidingBallPairs((ballA,ballB)=>{
-		ballA.IsHitOtherBall.p = 1; //for color, to show ball is hitting another ball
+		ballA.IsHitOtherBall.pp = 1; //for color, to show ball is hitting another ball
 		let neutralSample = potenOfRollballPair(ballA,ballB);
 		//for(let childName in ballA.pu){ //ballA.X ballA.Y ballA.Z, and possibly others but we only need X Y Z
 		for(let child of [ballA.X, ballA.Y, ballA.Z]){
 			child.pushEpsilon();
 			let perturbedSample = potenOfRollballPair(ballA,ballB); //sample loss function aka potentialEnergy, to compute gradient
 			child.popEpsilon();
-			let derivative = (perturbedSample-neutralSample)/child.epsilon;
+			let derivative = (perturbedSample-neutralSample)/child.ep;
 			//add to gradient. Will adjust velocity by negative gradient in nextState(dt).
 			child.gr += derivative;
 			//child.accelMul = 100; //FIXME
@@ -3390,13 +3425,6 @@ var doGameLogic = (now,dt)=>{
 	let vars = getAllVarsToUpdate();
 	for(let vr of vars){
 		vr.nextState(dt); //update vr.p (position) and vr.v (velocity) based on other fields in vr
-	}
-	for(let rb of rollballs){
-		if(rb.Y.p <= Opt.DeleteBallsIfLowerThanY.p){
-			if(Opt.LogCreateAndDeleteBalls.p) console.log('Deleting ball '+rb.path()+' cuz rb.Y.p ('+
-				rb.Y.p+') <= Opt.DeleteBallsIfLowerThanY.p ('+Opt.DeleteBallsIfLowerThanY.p+')');
-			rb.del(); //delete this ball. TODO?: In some Var.js code that does the same as rb.set(0) or rb.p=0;
-		}
 	}
 };
 
@@ -3410,8 +3438,8 @@ var potenOfRollballPair = (ballA, ballB, ballRadius = 1)=>{
 	const overlap = Math.min(0, signedDistance);
 	//if(true){//overlap > .01*ballRadius){ //2*ballRadius is max, so half overlapping is too far
 	if(overlap < -Opt.IsHitHardOtherBall_howManyRadiusIsTooMuchOverlap.p*ballRadius){ //2*ballRadius is max, so half overlapping is too far
-		ballA.IsHitHardOtherBall.p = 1;
-		ballB.IsHitHardOtherBall.p = 1;
+		ballA.IsHitHardOtherBall.pp = 1;
+		ballB.IsHitHardOtherBall.pp = 1;
 	}
 
 	return Opt.BallBounceForce.p * overlap * overlap; // quadratic penalty
@@ -3468,8 +3496,10 @@ function draw(){ //todo rename this to nextGameState
 	let dt = Math.max(0, Math.min(now-timeOfLastDraw, maxDt));
 	timeOfLastDraw = now;
 	
-	updateFromGamepad(dt);
-	updateFromHoldingKeyboardButtons(dt);
+	if(!syncTest){
+		updateFromGamepad(dt);
+		updateFromHoldingKeyboardButtons(dt);
+	}
 	getCameraXYZ(); //to update lastCam. xyz not quadray.
 
 	//selq and TriZngle corners and octahedron corners and tetrahedron corners are all quadrays,
@@ -3481,6 +3511,7 @@ function draw(){ //todo rename this to nextGameState
 	let partialNow = now;
 	for(let cyc=0; cyc<physicsCycles; cyc++){
 		doGameLogic(partialNow, partialDt); //for more accurate physics if more than 1 call of	this
+		if(syncTest) stepSyncTest();
 		if(Dom('TomcatSparse_autoSync').checked && !TomcatSparse_isAjaxPending){
 			tomcatSparseSaveAndLoad_sparseTimes();
 		}
@@ -3494,6 +3525,7 @@ function draw(){ //todo rename this to nextGameState
 	
 	//--- collect, sort, draw farthest→nearest ---
 	let drawables=[];
+	const demoInRoom = !!q.pu.Demo;
 	if (Dom('isCcpBallGrid').checked){
 		for (const q of ccp.surfaceQuadrays(Dom('useSurfaceCacheInRanges').checked)){
 			// pass world coords once; Drawable('ball') uses xyz directly
@@ -3504,6 +3536,7 @@ function draw(){ //todo rename this to nextGameState
 			//let color = neighbors==12 ? '#808080' : null; //gray if its inside (not surface)
 			//let color = neighbors==12 ? '#ff0000' : '#0000ff'; //red if inside, blue if surface surface)
 			let color = null;
+			if(demoInRoom) color = demoColors.get(q.toString()) || null;
 			//console.log('neighbors='+neighbors+' color='+color);
 			drawables.push(new Drawable('ball', q, [q.toCartesian()], color));
 		}
@@ -3551,6 +3584,7 @@ function draw(){ //todo rename this to nextGameState
 		//drawables.push(new Drawable('ball',q,[xyz],color));
 		//rollball/rb as object to draw instead of Quadray,
 		//so it doesnt fill the quadray dedup which doesnt get garbcoled as of 2025-8-28.
+		if(isDemoBall(rb)) color=demoColor[rb.name[4]];
 		drawables.push(new Drawable('ball',rb,[xyz],color));
 		
 	    // ───────── debug: draw nearest empty CCP slot ─────────
@@ -3591,7 +3625,7 @@ function draw(){ //todo rename this to nextGameState
 	let circleOutlineColorInOpenSpace = '#ffffff';
 	//FIXME make this part of drawables so it happens in an order, but make that order these always being on top,
 	//cuz otherwise it will sometimes draw far circle outlines over near circle outlines.
-	if(Brush.quads && Brush.quads.length){	// display preview of all quads in Brush
+	if(!syncTest && Brush.quads && Brush.quads.length){	// display preview of all quads in Brush
 		for(let qPart of Brush.quads){
 			//FIXME check Brush.mask for which kind of shape (tetz oct tetz ball).
 			//displaying as white circles as if it were balls:
@@ -3599,7 +3633,7 @@ function draw(){ //todo rename this to nextGameState
 			let color = ccp.isSolidQ(targPlus) ? circleOutlineColorTouchingCcpBall : circleOutlineColorInOpenSpace;
 			paintBall(targPlus.toCartesian(), ballRadius, color, fill, isConePlaneIntersection);
 		}
-	}else{ //display others as: paint white circle 3d cursor in front of cam
+	}else if(!syncTest){ //display others as: paint white circle 3d cursor in front of cam
 		let color = ccp.isSolidQ(targ) ? circleOutlineColorTouchingCcpBall : circleOutlineColorInOpenSpace;
 		paintBall(targ.toCartesian(), ballRadius, color, fill, isConePlaneIntersection);
 	}
@@ -3715,14 +3749,23 @@ var loadCheckboxes = map=>{
 	}
 };
 
+// Discard intermediate ranges, but keep a published range's zero and j
+// so peers see the erasure and a repaint advances the same path's j.
+var delUnpublishedCcpRanges = lit=>{
+	for(let child of Object.values(lit.pu)){
+		if(child.p===0 && child.j===0) child.del();
+	}
+};
+
 var delEmptiesCcp = ()=>{
-	for(let name in NS.CCP.pu){
-		NS.CCP.pu[name].delEmpties(); //Var*.js func, deletes those that wouldnt be selected by .best()
+	for(let name in q.CCP.pu){
+		if(syncTest) delUnpublishedCcpRanges(q.CCP.pu[name]);
+		else q.CCP.pu[name].delEmpties(); //Var*.js func, deletes those that wouldnt be selected by .best()
 	}
 };
 
 var logCcp = ()=>{
-	console.log('NS.CCP.toJson()=\n'+NS.CCP.toJson());
+	console.log('q.CCP.toJson()=\n'+q.CCP.toJson());
 };
 
 var checkboxesToMap = list=>{
@@ -3732,6 +3775,7 @@ var checkboxesToMap = list=>{
 };
 
 var checkboxIdsNotToSaveAndLoad = new Set([
+	'testSyncA', 'testSyncB',
 	'TomcatSparse_autoSync',
 	'forNetworkSync_isBeforeFirstReceiveFromTomcat',
 ]);
@@ -3756,10 +3800,28 @@ var mapChildNames = map=>{
 
 var quadCraftMapFromVMap = vMap=>mapChild(vMap, 'QuadCraft');
 
-var currentRoomOnlyVMap = ()=>{
-	let gameMap = {p: Game.p, v: Game.v, t: Game.t, pu: {}};
-	gameMap.pu[q.name] = q.toMap();
-	return {p: V.p, v: V.v, t: V.t, pu: {QuadCraft: gameMap}};
+var isInVarSubtree = (vr,subtree)=>{
+	for(let roomAndDowns=vr; roomAndDowns!=null; roomAndDowns=roomAndDowns.up){
+		if(roomAndDowns === subtree) return true;
+	}
+	return false;
+};
+
+var isBrowserLocalVar = vr=>isInVarSubtree(vr,q.Me);
+
+var currentRoomOnlyVMap = (excludeT=false)=>{
+	let roomMap = q.toMap({
+		excludeT,
+		query: vr=>!isBrowserLocalVar(vr),
+	});
+	let gameMap = {p: Game.p, v: Game.v, j: Game.j, pu: {}};
+	let rootMap = {p: v.p, v: v.v, j: v.j, pu: {QuadCraft: gameMap}};
+	if(!excludeT){
+		gameMap.t = Game.t;
+		rootMap.t = v.t;
+	}
+	gameMap.pu[q.name] = roomMap;
+	return rootMap;
 };
 
 var localRoomMapFromVMap = vMap=>{
@@ -3782,6 +3844,27 @@ var touchMapRecur = (map,t)=>{
 	for(let childName in childs){
 		if(childs === map && !/^[A-Z]/.test(childName)) continue;
 		touchMapRecur(childs[childName],t);
+	}
+	return map;
+};
+
+var removeBrowserLocalMapBranches = map=>{
+	let childs = map && (map.pu || map);
+	if(childs) delete childs.Me;
+	return map;
+};
+
+//Force only exact Vars represented in map. It does not touch omitted Vars.
+var jumpMapJRecur = (map,vr,addJ)=>{
+	if(!map) return map;
+	let mapJ = typeof map.j == 'number' ? map.j : 0;
+	let localJ = vr!=null ? vr.j : 0;
+	map.j = Math.max(mapJ,localJ)+addJ;
+	let childs = map.pu || map;
+	for(let childName in childs){
+		if(childs === map && !/^[A-Z]/.test(childName)) continue;
+		let childVr = vr!=null ? vr.pu[childName] : null;
+		jumpMapJRecur(childs[childName],childVr,addJ);
 	}
 	return map;
 };
@@ -3859,6 +3942,8 @@ var uncheckForNetworkSyncIsBeforeFirstReceiveFromTomcat = reason=>{
 var loadVMapOnly = vMap=>{
 	uncheckForNetworkSyncIsBeforeFirstReceiveFromTomcat('loading a V map');
 	let roomMap = localRoomMapFromVMap(vMap);
+	removeBrowserLocalMapBranches(roomMap);
+	jumpMapJRecur(roomMap,q,1000);
 	touchMapRecur(roomMap, TimeId());
 	resetVars();
 	q.loadMap(roomMap);
@@ -3866,11 +3951,14 @@ var loadVMapOnly = vMap=>{
 	afterUpdateVarTree();
 };
 
-//Var.t time, keep newest per branch.
+//Network merge keeps highest Var.j independently at every exact Var.
 var sparseLoadVMapOnly = vMap=>{
 	let roomMap = networkRoomMapFromVMap(vMap);
 	if(!roomMap) return;
-	q.loadMap(roomMap, {keepNewest: true});
+	q.loadMap(roomMap, {
+		keepHighestJ: true,
+		mapWinsEqualJIfLocalClean: true,
+	});
 	afterUpdateVarTree();
 };
 
@@ -3992,18 +4080,18 @@ var nextBallNameSuffix = 1;
 var newBallName = ()=>('B'+(nextBallNameSuffix++));
 
 var modBallToBeLikeNew = (ball,xyz,optionalVelocityXYZ)=>{
-	ball.X.p = xyz[0];
-	ball.Y.p = xyz[1];
-	ball.Z.p = xyz[2];
+	ball.X.pp = xyz[0];
+	ball.Y.pp = xyz[1];
+	ball.Z.pp = xyz[2];
 	if(optionalVelocityXYZ){
-		ball.X.v = optionalVelocityXYZ[0];
-		ball.Y.v = optionalVelocityXYZ[1];
-		ball.Z.v = optionalVelocityXYZ[2];
+		ball.X.vv = optionalVelocityXYZ[0];
+		ball.Y.vv = optionalVelocityXYZ[1];
+		ball.Z.vv = optionalVelocityXYZ[2];
 	}
-	ball.Red.p = randInt(150, 200); //red, range 0 to 255
-	ball.Green.p = randInt(150, 200); //green
+	ball.Red.pp = randInt(150, 200); //red, range 0 to 255
+	ball.Green.pp = randInt(150, 200); //green
 	//ball.Blue.p = randInt(150, 200); //blue
-	ball.Blue.p = 255;
+	ball.Blue.pp = 255;
 	//ball.X.cv = ball.Y.cv = ball.Z.cv = .31; //base velocity decay. .kv adds to this and is where u add dynamic velocity decay.
 	ball.X.cv = ball.Y.cv = ball.Z.cv = 1.7;
 	//ball.X.cv = ball.Y.cv = ball.Z.cv = 2.31;
@@ -4024,7 +4112,7 @@ var newBallAtXYZ = (xyz,optionalVelocityXYZ)=>{
 //it would have to store balls for longer or remember which to tell others to delete, and its just simpler to reuse existing balls.
 //Var.js networking parts are experimental as of 2026-3-6.
 var newOrExistingBallAtXYZ = (maxBalls,xyz,optionalVelocityXYZ)=>{
-	let balls = getAllRollBalls();
+	let balls = getAllRollBalls().filter(b=>!isDemoBall(b));
 	if(maxBalls <= 0) throw new Error('maxBalls must be a positive integer (such as 100) but is '+maxBalls);
 	if(balls.length < maxBalls){
 		return newBallAtXYZ(xyz,optionalVelocityXYZ);
@@ -4049,7 +4137,11 @@ var shootBall = speed=>{
 		VecMulScalar(camUp,upFromCam)
 	);
 	let newBallVelocityXYZ = VecMulScalar(camFwd,speed);
-	newOrExistingBallAtXYZ(Opt.MaxRollBalls.p, newBallPositionXYZ, newBallVelocityXYZ);
+	let ball = newOrExistingBallAtXYZ(Opt.MaxRollBalls.p, newBallPositionXYZ, newBallVelocityXYZ);
+	let shotT = TimeId();
+	ball.X.touch({addJ:1000, t:shotT});
+	ball.Y.touch({addJ:1000, t:shotT});
+	ball.Z.touch({addJ:1000, t:shotT});
 };
 
 var shootBallIfReady = ()=>{
@@ -4058,6 +4150,160 @@ var shootBallIfReady = ()=>{
 	timeLastShotBall = now;
 	shootBall(Opt.BallShootSpeed.p);
 };
+
+// Draw independently for each changed Var, not once per packet.
+const jumpJ = strong=>Math.floor(Math.exp(Math.random()*5)+(strong?1000:0));
+Object.defineProperties(Var.prototype,{
+	weakWrite: {value:function(){return this.touch({addJ:jumpJ(false),t:TimeId()});}},
+	strongWrite: {value:function(){return this.touch({addJ:jumpJ(true),t:TimeId()});}}
+});
+function writeChanges(vr){
+	if(vr.p!==vr.tp || vr.v!==vr.tv) vr.weakWrite();
+	for(let name in vr.pu) writeChanges(vr.pu[name]);
+}
+
+var launchBall = (newBallPositionXYZ,newBallVelocityXYZ,ball)=>{
+	modBallToBeLikeNew(ball,newBallPositionXYZ,newBallVelocityXYZ);
+	ball.X.strongWrite();
+	ball.Y.strongWrite();
+	ball.Z.strongWrite();
+	return ball;
+};
+
+// The checkboxes control local actions, never navigation or the other role.
+let syncTest=null;
+const demoColor={A:'#59dcff',B:'#ff9966'};
+const demoRuns={};
+const demoColors=new Map();
+for(const role of ['A','B']){
+	for(const cell of demoCells(role)) demoColors.set(cell.toString(),demoColor[role]);
+}
+const isDemoBall=ball=>/^Test[AB][1-3]$/.test(ball.name);
+
+function showSyncRole(role){
+	Dom('testSyncA').checked=role==='A';
+	Dom('testSyncB').checked=role==='B';
+}
+window.addEventListener('pageshow',()=>showSyncRole(syncTest?.role));
+
+function startSyncTest(role){
+	const active=Dom('testSync'+role).checked;
+	showSyncRole(active ? role : null);
+	syncTest=null;
+	Dom('syncReport').textContent='';
+	if(!active) return;
+	if(!/^https?:$/.test(location.protocol)){
+		showSyncRole(null);
+		Dom('syncReport').textContent='Tomcat required';
+		return;
+	}
+	const other=role==='A'?'B':'A';
+	const mine=q.Demo[role], peer=q.Demo[other];
+	if(demoRuns[role]?.mine!==mine){
+		demoRuns[role]={role,other,mine,peer,cells:demoCells(role),peerCells:demoCells(other),
+			placed:new Set(),step:0,sent:0,shots:0,terrain:0,losses:0,lag:[]};
+	}
+	const s=syncTest=demoRuns[role];
+	s.nextPaint=TimeId();
+	s.nextShot=s.nextPaint+(role==='B'?1:0);
+	s.lastShot=peer.Shot.p;
+	s.lastPaint=peer.Paint.p;
+	s.checks=[];
+	displayQgridDots=false;
+	Dom('isCcpBallGrid').checked=true;
+	Dom('chkQuaternionCamera').checked=true;
+	Dom('dbgShowNearestVoid').checked=false;
+	resizeCanvas();
+	camPos=[0,-1,-Math.max(34,14+28000/canvas.width,14+12000/canvas.height)];
+	camQ=[0,0,0,1];
+	Dom('syncReport').textContent=role+' | Connecting to Tomcat';
+}
+
+// Each side builds its own letter, holds it, then erases it in reverse order.
+function demoCells(role){
+	const glyph=role==='A'?['01110','10001','10001','11111','10001','10001','10001']:
+		['11110','10001','10001','11110','10001','10001','11110'];
+	let cells=[];
+	for(let row=0;row<7;row++) for(let i=0;i<5;i++){
+		if(glyph[row][i]==='0') continue;
+		let x=(role==='A'?8:-8)+2-i,y=3-row;
+		cells.push(Quadray.fromRawCartesian([2*x,2*y,2*((x+y)&1)]));
+	}
+	return cells;
+}
+
+function demoPaint(s,now){
+	const n=s.cells.length, on=s.step<n;
+	const index=on?s.step:2*n-1-s.step;
+	const cell=s.cells[index];
+	s.step=(s.step+1)%(2*n);
+	s.nextPaint=now+(s.step===n?16:s.step===0?60-2*n:1);
+	// Never erase a cell that was already occupied when we tried to paint it.
+	if(on ? ccp.isSolidQ(cell) : !s.placed.has(cell)) return;
+	if(on) s.placed.add(cell);
+	else s.placed.delete(cell);
+	(on?AddBall:RemBall)(cell);
+	let [i,j]=ccp.toASD(cell),lit=q.CCP.pu[ccp._key(i,j)];
+	for(let vr of Object.values(lit.pu)){
+		if(vr.p!==vr.tp || vr.v!==vr.tv) vr.strongWrite();
+	}
+	s.mine.Paint.setNow(s.mine.Paint.p+1,(on?1:-1)*(index+1)).strongWrite();
+}
+
+// Separate reusable balls for each role so simultaneous shots don't compete.
+const demoDepth=(role,id)=>-4-2*(2*(id-1)+(role==='B'?1:0));
+function demoWrite(s,now){
+	const sign=s.role==='A'?1:-1, id=1+s.sent%3;
+	const depth=demoDepth(s.role,id);
+	const ball=launchBall([sign*17,-3,depth],[-sign*34,16+s.sent%4,0],Ball['Test'+s.role+id]);
+	s.checks.push({b:ball,dir:-sign,depth,until:now+.55});
+	s.mine.Shot.setNow(s.mine.Shot.p+1,id).strongWrite();
+	s.mine.When.setNow(now).strongWrite();
+	s.sent++;
+	s.nextShot=now+2;
+}
+
+function demoObserve(s,now){
+	const shot=s.peer.Shot;
+	if(shot.p>s.lastShot){
+		const b=Ball.pu['Test'+s.other+shot.v],dir=s.other==='A'?-1:1;
+		const depth=demoDepth(s.other,shot.v);
+		if(b && dir*b.X.v>20 && Math.abs(b.Z.p-depth)<1 && dir*b.X.p<0){
+			s.shots++;
+			s.lastShot=shot.p;
+			s.lag.push(Math.round(1000*(now-s.peer.When.p)));
+			if(s.lag.length>60) s.lag.shift();
+			s.checks.push({b,dir,depth,until:now+.55});
+		}
+	}
+	const paint=s.peer.Paint;
+	if(paint.p>s.lastPaint){
+		const cell=s.peerCells[Math.abs(paint.v)-1];
+		if(cell && ccp.isSolidQ(cell)===(paint.v>0)){
+			s.terrain++;
+			s.lastPaint=paint.p;
+		}
+	}
+	for(let i=s.checks.length-1;i>=0;i--){
+		let {b,dir,depth,until}=s.checks[i];
+		let lost=dir*b.X.v<=0 || Math.abs(b.Z.p-depth)>1 || Math.abs(b.Y.p)>8;
+		if(lost || now>=until){
+			if(lost) s.losses++;
+			s.checks.splice(i,1);
+		}
+	}
+}
+
+function stepSyncTest(){
+	const s=syncTest, status=Dom('syncReport');
+	if(Dom('forNetworkSync_isBeforeFirstReceiveFromTomcat').checked) return;
+	const now=TimeId();
+	if(now>=s.nextPaint) demoPaint(s,now);
+	if(now>=s.nextShot) demoWrite(s,now);
+	demoObserve(s,now);
+	const msg=s.role+' | sent '+s.sent+' | from '+s.other+': shots '+s.shots+', terrain '+s.terrain+' | snapbacks '+s.losses;
+	if(status.textContent!==msg) status.textContent=msg;
+}
 
 var TestBall = null;
 
@@ -4086,6 +4332,7 @@ var onload = ()=>{
 		onloadHappened = true;
 		makeSureRoomIsInUrl();
 		resetVars();
+		setLocalVarJumpRate(localVarJumpRate);
 		Dom('roomNameInput').value = roomName();
 		if(location.protocol == 'http:' || location.protocol == 'https:'){
 			Dom('TomcatSparse_autoSync').checked = true;
@@ -4156,10 +4403,11 @@ var paintOrUnpaint = isPaint=>{
 };
 
 function updateFromGamepad(dt){
+	if(!document.hasFocus()) return;
 	//console.log("updateFromGamepad", navigator.getGamepads());
 	let gps= navigator.getGamepads();
 	if(!gps) return;
-	let gp= gps[0];
+	let gp= gps[0] || gps[1] || gps[2] || gps[3]; //get first of 4 gamepads that exists
 	if(!gp) return;
 	let lx= gp.axes[0], ly= gp.axes[1];
 	let rx= gp.axes[2], ry= gp.axes[3];
@@ -4435,13 +4683,14 @@ var quadCraftAjax = (json, returnHere)=>{
 };
 
 var QuadcraftWholeJsonState = ()=>{
-	return '{"action":"writeAll", "root":'+JSON.stringify(currentRoomOnlyVMap())+'}';
+	return '{"action":"writeAll", "root":'+JSON.stringify(currentRoomOnlyVMap(true))+'}';
 };
 
 //in browser minWriteTime is whats collected from the V/Var tree to send to tomcat,
 //excluding old nodes not written since then since its already synced in theory.
 //minReadTime is what we get back from Tomcat after writing, in case other computers have written since then.
-//It should sync everywhere to everywhere, keeping the Var.p and Var.v for whichever version has highest Var.t.
+//It should sync everywhere to everywhere, keeping Var.p and Var.v from the highest Var.j.
+//Var.t is local-only write-dirty bookkeeping and is excluded from network JSON.
 //This function is not really specific to QuadCraft, is more general Var.js stuff as that library is incomplete.
 var QuadcraftSparseJsonState = (minWriteTimeFromBrowser,minReadTimeFromTomcat)=>{
 	if(minWriteTimeFromBrowser === undefined){
@@ -4454,10 +4703,12 @@ var QuadcraftSparseJsonState = (minWriteTimeFromBrowser,minReadTimeFromTomcat)=>
 	//minTime [replaced by tNet vars] is for reading from tomcat, but before that you can write any times you want it keeps newest. TODO rename it to minReadTime.
 	//let minReadTime = -1234; //slightly before year 1970, include everything even if its t is 0
 	let stateMap = State({
+		excludeT: true,
 		//query: vr=>(minWriteTimeFromBrowser<=vr.t),
 		query: vr=>(
 			isInOrAboveCurrentRoomVar(vr) &&
 			(minWriteTimeFromBrowser<=vr.t) &&
+			(!isBrowserLocalVar(vr)) &&
 			//exclude some temp var names found in balls, to save memory. They can be recomputed.
 			(!/^(Red|Green|Blue|IsHitCCP|IsHitHardOtherBall|IsHitOtherBall)$/.test(vr.name))
 		),
@@ -4524,9 +4775,21 @@ var tomcatSparseSaveAndLoad_allTimes = ()=>tomcatSparseSaveAndLoad();
 //the more advanced way (than tomcatSave) that does live multiplayer gaming.
 var tomcatSparseSaveAndLoad = function(minWriteTimeFromBrowser,minReadTimeFromTomcat){ //these 2 params may both be undefined (dont give them) for all data.
 	if(Opt.IsLogTomcatSaveAndLoadDetail.p) console.log('tomcatSparseSaveAndLoad');
-	V.touchIfTpvRecursive(); //update Var.t for all Var that changed since last call of touchIfTpvRecursive
 	let forNetworkSync_isBeforeFirstReceiveFromTomcat = Dom('forNetworkSync_isBeforeFirstReceiveFromTomcat');
 	let isBeforeFirstReceiveFromTomcat = forNetworkSync_isBeforeFirstReceiveFromTomcat.checked;
+	let networkTouchTime = TimeId();
+	if(isBeforeFirstReceiveFromTomcat){
+		//Record boot p/v in tp/tv without letting boot defaults compete with Tomcat.
+		q.touchIfTpvRecursive({t:networkTouchTime});
+	}else if(syncTest){
+		writeChanges(q);
+	}else{
+		//All local physics cycles since the previous send become one ordinary j jump.
+		q.touchIfTpvRecursive({
+			addJ:q.Me.VarJumpRate.p,
+			t:networkTouchTime,
+		});
+	}
 	if(isBeforeFirstReceiveFromTomcat){
 		console.log(' first-sparse: read from tomcat before writing local boot state');
 	}
@@ -4574,7 +4837,7 @@ var QuadcraftSparseJsonLoad = json=>{
 };
 */
 
-//Load json likely received thru net from tomcat, keeping whichever Var's have the biggest Var.t when 2 overlap,
+//Load json received from Tomcat, keeping the highest Var.j at each exact Var,
 //to replace some with newer versions from anywhere, all computers to all computers thru tomcat.
 var QuadcraftSparseJsonLoad = json=>{
 	let parsed = JSON.parse(json);

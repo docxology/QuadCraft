@@ -329,7 +329,11 @@ private static String validateMessage(Map<String,Object> message) throws Protoco
 private static Queued poll(String recipient,String browserId,String documentId){
 	Iterator<Queued> iterator=QUEUE.iterator();
 	while(iterator.hasNext()){
-		Queued queued=iterator.next();if(!queued.recipient.equals(recipient))continue;
+		Queued queued=iterator.next();
+		boolean recipientMatches=recipient.equals("agent:codexLive")
+			? queued.recipient.startsWith("agent:codexLive:")
+			: queued.recipient.equals(recipient);
+		if(!recipientMatches)continue;
 		if(recipient.startsWith("browser:")&&(!queued.browserId.equals(browserId)||!queued.documentId.equals(documentId))){
 			iterator.remove();queuedCost-=queued.cost;queuedMessages--;continue;
 		}
@@ -348,7 +352,10 @@ String host=oneHeader(request,"Host"),origin=oneHeader(request,"Origin"),fetchSi
 String jsEvalMode=oneHeader(request,"X-Varjs-q.Opt.EnableJsEvalCodexServer");
 String multiplayerMode=oneHeader(request,"X-Varjs-q.Opt.EnableBellsackMultiplayerServer");
 String contentType=oneHeader(request,"Content-Type");
-String simpleOp=request.getQueryString();
+String simpleOp=request.getQueryString(),simpleCodexLive=null;
+if(simpleOp!=null&&simpleOp.startsWith("evalOne=")){
+	simpleCodexLive=simpleOp.substring("evalOne=".length());simpleOp="evalOne";
+}
 boolean simpleOperation="evalOne".equals(simpleOp)||"waitOnCodexx".equals(simpleOp)||"respondToCodexx".equals(simpleOp);
 if(!loopbackLiteral(request.getRemoteAddr())||!"localhost:8080".equals(host)||
 	!"http://localhost:8080".equals(origin)||!"same-origin".equals(fetchSite)||
@@ -381,12 +388,12 @@ if(simpleOperation){
 		if("evalOne".equals(op)){
 			String requestId=(String)message.get("id"),code=(String)message.get("msg");EvalWait evalWait;long deadline=System.currentTimeMillis()+EVAL_WAIT_MILLIS;
 			synchronized(BRIDGE_LOCK){
-				cleanup(System.currentTimeMillis());Binding binding=BINDINGS.get("codexLive");
-				if(binding==null||binding.browserId.length()==0||binding.documentId.length()==0)throw new ProtocolException(409,"no_browser","no active codexLive browser document");
+				cleanup(System.currentTimeMillis());Binding binding=BINDINGS.get("codexLive:"+simpleCodexLive);
+				if(binding==null||binding.browserId.length()==0||binding.documentId.length()==0)throw new ProtocolException(409,"no_browser","no active codexLive:"+simpleCodexLive+" browser document");
 				if(EVAL_WAITS.size()>=MAX_EVAL_WAITERS)throw new ProtocolException(429,"eval_busy","too many evals are waiting");
 				if(EVAL_WAITS.containsKey(requestId))throw new ProtocolException(409,"duplicate_id","eval ID is already waiting");
 				evalWait=new EvalWait(requestId,binding.browserId,binding.documentId);EVAL_WAITS.put(requestId,evalWait);
-				try{enqueueDelivery(delivery(requestId,"eval","agent:codexLive","browser:"+binding.browserId,"codexLive",binding.browserId,binding.documentId,null,code));}
+				try{enqueueDelivery(delivery(requestId,"eval","agent:codexLive:"+simpleCodexLive,"browser:"+binding.browserId,"codexLive:"+simpleCodexLive,binding.browserId,binding.documentId,null,code));}
 				catch(ProtocolException failure){EVAL_WAITS.remove(requestId);throw failure;}
 				while(!evalWait.done){
 					long remaining=deadline-System.currentTimeMillis();if(remaining<=0)break;
@@ -409,7 +416,6 @@ if(simpleOperation){
 				ACTIVE_RECEIVERS.add(recipient);
 				try{
 					while(found==null){
-						Binding binding=BINDINGS.get("codexLive");if(binding==null||binding.browserId.length()==0)throw new ProtocolException(409,"no_browser","no active codexLive browser document");
 						cleanup(System.currentTimeMillis());found=poll(recipient,"","");if(found!=null)break;
 						long remaining=deadline-System.currentTimeMillis();if(remaining<=0)break;
 						try{BRIDGE_LOCK.wait(remaining);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();break;}
@@ -421,18 +427,18 @@ if(simpleOperation){
 			if(!("codex".equals(kind)||"codexx".equals(kind)))throw new ProtocolException(409,"unexpected_message","agent queue contained "+kind);
 			String msg=validateMessage(delivered);boolean wantsResponse="codexx".equals(kind);
 			if(wantsResponse)synchronized(BRIDGE_LOCK){CODEXX_LEASE=new CodexxLease((String)delivered.get("id"),(String)delivered.get("browserId"),(String)delivered.get("documentId"));}
-			LinkedHashMap<String,Object> answer=new LinkedHashMap<String,Object>();answer.put("wantsResponse",Boolean.valueOf(wantsResponse));answer.put("msg",msg);
+			LinkedHashMap<String,Object> answer=new LinkedHashMap<String,Object>();answer.put("codexLive",delivered.get("browserId"));answer.put("wantsResponse",Boolean.valueOf(wantsResponse));answer.put("msg",msg);
 			writeJson(response,200,answer);return;
 		}
 		if("respondToCodexx".equals(op)){
 			String responseMessage=(String)message.get("msg");
 			synchronized(BRIDGE_LOCK){
 				cleanup(System.currentTimeMillis());if(CODEXX_LEASE==null)throw new ProtocolException(409,"no_reply_pending","no codexx reply is pending");
-				Binding binding=BINDINGS.get("codexLive");
+				Binding binding=BINDINGS.get("codexLive:"+CODEXX_LEASE.browserId);
 				if(binding==null||!binding.browserId.equals(CODEXX_LEASE.browserId)||!binding.documentId.equals(CODEXX_LEASE.documentId)){
 					CODEXX_LEASE=null;throw new ProtocolException(409,"stale_document","codexx browser document changed");
 				}
-				enqueueDelivery(delivery((String)message.get("id"),"reply","agent:codexLive","browser:"+binding.browserId,"codexLive",binding.browserId,binding.documentId,CODEXX_LEASE.id,responseMessage));
+				enqueueDelivery(delivery((String)message.get("id"),"reply","agent:codexLive:"+CODEXX_LEASE.browserId,"browser:"+binding.browserId,"codexLive:"+CODEXX_LEASE.browserId,binding.browserId,binding.documentId,CODEXX_LEASE.id,responseMessage));
 				CODEXX_LEASE=null;
 			}
 			writeText(response,200,"ok");return;
