@@ -88,6 +88,41 @@ class TestProcessFailures(unittest.TestCase):
                 counts = _run_python_test(script, directory, "real suite")
             self.assertEqual(counts, (1, 0))
 
+    def test_python_counts_expected_failures_separately_from_passes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            script = directory / "test_expected.py"
+            script.write_text(
+                "import sys\n"
+                "import unittest\n"
+                "class Checks(unittest.TestCase):\n"
+                "    @unittest.expectedFailure\n"
+                "    def test_pending(self): self.fail('pending work')\n"
+                "    def test_ready(self): self.assertTrue(True)\n"
+                "print('Previous failures=99', file=sys.stderr)\n"
+                "unittest.main()\n"
+            )
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                counts = _run_python_test(script, directory, "expected failure")
+            self.assertEqual(counts, (1, 0))
+            self.assertIn("1 passed, 1 expected failure", output.getvalue())
+
+    def test_python_unexpected_success_does_not_count_as_a_pass(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            script = directory / "test_unexpected.py"
+            script.write_text(
+                "import unittest\n"
+                "class Checks(unittest.TestCase):\n"
+                "    @unittest.expectedFailure\n"
+                "    def test_unexpected(self): self.assertTrue(True)\n"
+                "unittest.main()\n"
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                counts = _run_python_test(script, directory, "unexpected success")
+            self.assertEqual(counts, (0, 1))
+
     def test_python_crash_after_passing_summary_fails(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

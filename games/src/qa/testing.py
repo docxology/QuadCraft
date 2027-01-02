@@ -20,6 +20,11 @@ logger = logging.getLogger(__name__)
 
 # Shared and per-game suites use different prefixes but the same count fields.
 RESULTS_RE = re.compile(r'(\d+)\s*passed,\s*(\d+)\s*failed', re.IGNORECASE)
+UNITTEST_SUMMARY_RE = re.compile(
+    r"^Ran (\d+) tests? in [^\n]+\n(?:[ \t]*\n)*"
+    r"(OK|FAILED)(?: \(([^)\n]*)\))?[ \t]*$",
+    re.MULTILINE,
+)
 
 
 def _run_test_file(tf: Path, cwd: Path, label: str) -> tuple[int, int]:
@@ -101,27 +106,32 @@ def _run_python_test(tf: Path, cwd: Path, label: str) -> tuple[int, int]:
             timeout=30
         )
         
-        output = result.stderr + result.stdout # unittest prints to stderr usually
-        
-        # Parse "Ran N tests"
-        run_match = re.search(r'Ran (\d+) test', output)
-        test_count = int(run_match.group(1)) if run_match else 0
-        
-        # unittest's run count includes skipped tests, not executed checks.
-        skip_match = re.search(r'skipped=(\d+)', output)
-        skipped = int(skip_match.group(1)) if skip_match else 0
-        fail_match = re.search(r'failures=(\d+)', output)
-        err_match = re.search(r'errors=(\d+)', output)
-        fails = int(fail_match.group(1)) if fail_match else 0
-        errs = int(err_match.group(1)) if err_match else 0
-        fail_count = fails + errs
-        pass_count = max(0, test_count - skipped - fail_count)
-        no_checks = test_count - skipped == 0
-        if result.returncode != 0 or "FAILED" in output or no_checks:
+        # Prefer stderr, unittest's default stream, and read only its full summary.
+        summaries = UNITTEST_SUMMARY_RE.findall(result.stderr) or UNITTEST_SUMMARY_RE.findall(
+            result.stdout
+        )
+        total, outcome, totals = summaries[-1] if summaries else ("0", "", "")
+        counts = {
+            name.strip(): int(value)
+            for name, value in re.findall(r"([a-z ]+)=(\d+)", totals)
+        }
+        skipped = counts.get("skipped", 0)
+        expected = counts.get("expected failures", 0)
+        fail_count = (
+            counts.get("failures", 0)
+            + counts.get("errors", 0)
+            + counts.get("unexpected successes", 0)
+        )
+        executed = int(total) - skipped
+        pass_count = max(0, executed - expected - fail_count)
+        no_checks = executed <= 0
+        if result.returncode != 0 or outcome == "FAILED" or no_checks:
             fail_count = max(1, fail_count)
 
         status = "✅" if fail_count == 0 and result.returncode == 0 else "❌"
         detail = f"{pass_count} passed"
+        if expected:
+            detail += f", {expected} expected failure{'s' if expected != 1 else ''}"
         if fail_count > 0:
             detail += f", {fail_count} failed"
         if no_checks:
