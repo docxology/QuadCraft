@@ -1,5 +1,6 @@
 """Command-line tests for the repository manuscript renderer."""
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -78,3 +79,36 @@ class ManuscriptRenderTests(unittest.TestCase):
                     self.assertEqual(rendered.returncode, 0, rendered.stderr)
                     checked = run("--check")
                     self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+
+    def test_check_rejects_manifests_without_digest_maps(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir)
+            command = [
+                sys.executable,
+                str(ROOT / "scripts/render_manuscript.py"),
+                "--output-dir",
+                str(output_dir),
+            ]
+            rendered = subprocess.run(
+                [*command, "--formats", "md"], cwd=ROOT, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(rendered.returncode, 0, rendered.stderr)
+            manifest_path = output_dir / "render_manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+            for invalid, detail in (
+                ([], "expected an object"),
+                ({key: value for key, value in manifest.items() if key != "sources"}, "sources"),
+                ({**manifest, "sources": {}}, "sources"),
+                ({**manifest, "outputs": {}}, "outputs"),
+                ({**manifest, "outputs": ["_combined_manuscript.md"]}, "outputs"),
+            ):
+                with self.subTest(detail=detail, manifest=invalid):
+                    manifest_path.write_text(json.dumps(invalid), encoding="utf-8")
+                    checked = subprocess.run(
+                        [*command, "--check"], cwd=ROOT, capture_output=True, text=True, check=False
+                    )
+                    self.assertEqual(checked.returncode, 1, checked.stdout + checked.stderr)
+                    self.assertIn("[FAIL] manuscript.render.manifest: invalid manifest", checked.stdout)
+                    self.assertIn(detail, checked.stdout)
+                    self.assertFalse(checked.stderr)
