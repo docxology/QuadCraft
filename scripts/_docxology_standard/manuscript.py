@@ -336,6 +336,11 @@ def check_manuscript(root: Path, output_dir: Path | None = None) -> list[dict[st
         checks.append(_check("manuscript.render.manifest", "required", False, f"invalid manifest: {error}"))
         return checks
     base = manuscript_dir(root)
+    for key, name in (("config", "config.yaml"), ("bibliography", "references.bib")):
+        path = base / name
+        matches = path.is_file() and _sha256(path) == manifest.get(key)
+        detail = f"{name} matches manifest" if matches else f"{name} missing or changed since render"
+        checks.append(_check(f"manuscript.render.{key}", "required", matches, detail))
     sources = manifest.get("sources") or {}
     stale = [name for name, digest in sources.items() if not (base / name).is_file() or _sha256(base / name) != digest]
     checks.append(_check("manuscript.render.sources", "required", not stale, ", ".join(stale) or "sources match manifest"))

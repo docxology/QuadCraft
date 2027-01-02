@@ -32,5 +32,5 @@ jobs:
           python3 .github/scripts/check_doc_links.py
           python3 games/run_games.py --validate
           python3 games/run_games.py --test
-      - name: Verify unsupported manuscript formats fail before writing
+      - name: Run manuscript CLI regressions
         run: python -m unittest discover -s tests -p test_manuscript_cli.py -v
